@@ -41,10 +41,7 @@ private val drawerDestinations = listOf(
     AppDestination.SETTINGS to "App preferences, detection & backup",
 )
 
-/**
- * The app hub, presented as a side drawer. This replaces the old bottom-sheet "More" hub
- * so the dock can stay down to Home / Transactions / Wishlist / Add / Profile.
- */
+/** The side drawer for screens and account actions outside the dock tabs. */
 @Composable
 fun AppHubDrawerContent(
     currentUser: UserEntity?,
