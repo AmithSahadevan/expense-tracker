@@ -307,8 +307,9 @@ interface ProcessedNotificationDao {
     suspend fun findByFingerprint(userId: Long, fingerprint: String): ProcessedNotificationEntity?
 
     // Direction matters: a refund often quotes the reference of the payment it reverses, so the
-    // same reference can legitimately appear once as a debit and once as a credit.
-    @Query("SELECT * FROM processed_notifications WHERE userId = :userId AND referenceId = :refId AND direction = :direction LIMIT 1")
+    // same reference can legitimately appear once as a debit and once as a credit. A row linked to
+    // its ledger entry is preferred, so a match tells which payment it was.
+    @Query("SELECT * FROM processed_notifications WHERE userId = :userId AND referenceId = :refId AND direction = :direction ORDER BY entryId IS NULL, timestamp DESC LIMIT 1")
     suspend fun findByReferenceId(userId: Long, refId: String, direction: String): ProcessedNotificationEntity?
 
     @Query("SELECT * FROM processed_notifications WHERE userId = :userId AND direction = :direction AND ABS(amount - :amount) < 0.01 AND timestamp >= :minTimestamp AND timestamp <= :maxTimestamp LIMIT 1")

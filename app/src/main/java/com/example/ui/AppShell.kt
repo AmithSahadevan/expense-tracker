@@ -144,7 +144,12 @@ import com.example.data.local.entities.SavingsTransactionEntity
 import com.example.data.local.entities.UserEntity
 import com.example.data.local.entities.WishlistItemEntity
 import com.example.ui.viewmodel.DashboardSummaryUiState
+import com.example.ui.components.formatMoney
+import com.example.ui.screens.TransactionAttachmentManager
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -168,6 +173,27 @@ fun AppShell(
     val exportMonths by viewModel.exportMonths.collectAsStateWithLifecycle()
 
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    // Receipts are stored per transaction on disk, apart from the database, so whatever removes
+    // transactions in bulk also removes their files.
+    fun deleteAttachmentsOf(items: List<TransactionItem>) {
+        val keys = items.map { TransactionAttachmentManager.getTransactionKey(it.type, it.id) }
+        scope.launch(Dispatchers.IO) {
+            keys.forEach { TransactionAttachmentManager.deleteAttachments(context, it) }
+        }
+    }
+    val removeAccount = {
+        deleteAttachmentsOf(transactions)
+        viewModel.deleteCurrentUser()
+    }
+    val clearData = {
+        deleteAttachmentsOf(transactions)
+        viewModel.clearCurrentUserData()
+    }
+    val updateProfile = { name: String, email: String, pfp: String?, onResult: (String?) -> Unit ->
+        viewModel.updateProfile(name, email, pfp, onResult)
+    }
 
     val pagerDestinations = remember {
         listOf(
@@ -258,6 +284,35 @@ fun AppShell(
         label = "transaction_detail_slide"
     )
 
+    // The hub drawer behind Home's menu button, shared by the phone and wide layouts.
+    val hubDrawerSheet: @Composable () -> Unit = {
+        ModalDrawerSheet(
+            drawerContainerColor = MaterialTheme.colorScheme.background,
+            drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+            windowInsets = WindowInsets(0, 0, 0, 0),
+            modifier = Modifier.width(312.dp)
+        ) {
+            AppHubDrawerContent(
+                currentUser = currentUser,
+                currentDestination = currentDestination,
+                accountCount = allUsers.size,
+                unreadNotifications = notificationCenter.unreadCount,
+                onNavigate = { dest ->
+                    scope.launch { drawerState.close() }
+                    navigateToDestination(dest.route)
+                },
+                onSwitchProfile = {
+                    scope.launch { drawerState.close() }
+                    showAuthModal = true
+                },
+                onExportExcel = {
+                    scope.launch { drawerState.close() }
+                    navigateToDestination(AppDestination.EXPORT.route)
+                }
+            )
+        }
+    }
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isWideScreen = maxWidth >= 720.dp
 
@@ -270,124 +325,133 @@ fun AppShell(
                 }
         ) {
             if (isWideScreen) {
-                // Tablet & Desktop Canonical Layout with NavigationRail
-                Row(modifier = Modifier.fillMaxSize()) {
-                    NavigationRail(
-                        modifier = Modifier.fillMaxHeight(),
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        header = {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.padding(vertical = 16.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer)
-                                        .clickable { showAuthModal = true },
-                                    contentAlignment = Alignment.Center
+                // Tablet & Desktop Canonical Layout with NavigationRail. Home's menu button opens
+                // the same hub drawer as on phones; the rail already covers navigation, so here
+                // the drawer opens from that button only, never from a swipe.
+                ModalNavigationDrawer(
+                    drawerState = drawerState,
+                    gesturesEnabled = drawerState.isOpen,
+                    scrimColor = Color.Black.copy(alpha = 0.55f),
+                    drawerContent = hubDrawerSheet
+                ) {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        NavigationRail(
+                            modifier = Modifier.fillMaxHeight(),
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            header = {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.padding(vertical = 16.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = PhosphorIcons.Bold.User,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(16.dp))
-                                FloatingActionButton(
-                                    onClick = { 
-                                        editingTransaction = null
-                                        showAddTransactionSheet = true 
-                                    },
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.testTag("rail_fab_add")
-                                ) {
-                                    Icon(imageVector = PhosphorIcons.Bold.Plus, contentDescription = "Add Flow")
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primaryContainer)
+                                            .clickable { showAuthModal = true },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = PhosphorIcons.Bold.User,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(16.dp))
+                                    FloatingActionButton(
+                                        onClick = { 
+                                            editingTransaction = null
+                                            showAddTransactionSheet = true 
+                                        },
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.testTag("rail_fab_add")
+                                    ) {
+                                        Icon(imageVector = PhosphorIcons.Bold.Plus, contentDescription = "Add Flow")
+                                    }
                                 }
                             }
-                        }
-                    ) {
-                        AppDestination.entries.forEach { dest ->
-                            NavigationRailItem(
-                                selected = currentDestination == dest,
-                                onClick = { navigateToDestination(dest.route) },
-                                icon = { Icon(imageVector = dest.icon, contentDescription = dest.title) },
-                                label = { Text(dest.title, style = MaterialTheme.typography.labelSmall) },
-                                modifier = Modifier.testTag("rail_item_${dest.route}")
-                            )
-                        }
-                    }
-
-                    // Main Content for Wide Screens
-                    Scaffold { innerPadding ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(innerPadding),
-                            contentAlignment = Alignment.TopCenter
                         ) {
-                            Box(modifier = Modifier.widthIn(max = 1100.dp)) {
-                                ScreenRouter(
-                                    pagerState = pagerState,
-                                    pagerDestinations = pagerDestinations,
-                                    currentUser = currentUser,
-                                    summary = summary,
-                                    transactions = transactions,
-                                    moneyFlows = moneyFlows,
-                                    wishlist = wishlist,
-                                    savingsTransactions = savingsTransactions,
-                                    budgets = budgets,
-                                    budgetsSummary = budgetsSummary,
-                                    goalsSummary = goalsSummary,
-                                    notificationCenter = notificationCenter,
-                                    notificationActions = notificationActions,
-                                    exportMonths = exportMonths,
-                                    excelFileNameFor = viewModel::excelExportFileName,
-                                    onBuildExcel = viewModel::buildExcelExport,
-                                    allUsersCount = allUsers.size,
-                                    onNavigateTo = navigateToDestination,
-                                    onOpenAddTransaction = {
-                                        editingTransaction = null
-                                        showAddTransactionSheet = true
-                                    },
-                                    onOpenAuthModal = { showAuthModal = true },
-                                    onDeleteTransaction = { transactionToDelete = it },
-                                    onEditTransaction = { item ->
-                                        viewingTransaction = item
-                                    },
-                                    onUpdateSalaryAndPayday = { salary, payday, logThisMonth ->
-                                        viewModel.updateSalaryAndPayday(salary, payday, logThisMonth)
-                                    },
-                                    onAddMoneyFlow = { viewModel.addMoneyFlow(it) },
-                                    onUpdateMoneyFlow = { id, input -> viewModel.updateMoneyFlow(id, input) },
-                                    onDeleteMoneyFlow = { viewModel.deleteMoneyFlow(it) },
-                                    onToggleMoneyFlow = { viewModel.toggleMoneyFlowSettled(it) },
-                                    onAddWishlistItem = { viewModel.addWishlistItem(it) },
-                                    onUpdateWishlistItem = { id, input -> viewModel.updateWishlistItem(id, input) },
-                                    onDeleteWishlistItem = { viewModel.deleteWishlistItem(it) },
-                                    onLookupProduct = viewModel::lookupProduct,
-                                    onToggleWishlist = { viewModel.toggleWishlistItem(it) },
-                                    onAddSavingsTransaction = { viewModel.addSavingsTransaction(it) },
-                                    onUpdateSavingsTransaction = { id, input -> viewModel.updateSavingsTransaction(id, input) },
-                                    onDeleteSavingsTransaction = { viewModel.deleteSavingsTransaction(it) },
-                                    onAddBudget = { viewModel.addBudget(it) },
-                                    onUpdateBudget = { id, input -> viewModel.updateBudget(id, input) },
-                                    onDeleteBudget = { viewModel.deleteBudget(it) },
-                                    onAddGoal = { input, starting -> viewModel.addSavingsGoal(input, starting) },
-                                    onUpdateGoal = { id, input -> viewModel.updateSavingsGoal(id, input) },
-                                    onDeleteGoal = { viewModel.deleteSavingsGoal(it) },
-                                    onContributeToGoal = { goalId, type, amount, note -> viewModel.contributeToGoal(goalId, type, amount, note) },
-                                    onUpdateCurrency = { viewModel.updateCurrency(it) },
-                                    onExportData = viewModel::exportUserDataToJson,
-                                    onImportData = viewModel::importUserDataFromJson,
-                                    onRemoveAccount = { viewModel.deleteCurrentUser() },
-                                    onUpdateProfile = { name, email, pfp -> viewModel.updateProfile(name, email, pfp) },
-                                    onClearData = { viewModel.clearCurrentUserData() },
-                                    onOpenDrawer = { scope.launch { drawerState.open() } }
+                            AppDestination.entries.forEach { dest ->
+                                NavigationRailItem(
+                                    selected = currentDestination == dest,
+                                    onClick = { navigateToDestination(dest.route) },
+                                    icon = { Icon(imageVector = dest.icon, contentDescription = dest.title) },
+                                    label = { Text(dest.title, style = MaterialTheme.typography.labelSmall) },
+                                    modifier = Modifier.testTag("rail_item_${dest.route}")
                                 )
+                            }
+                        }
+
+                        // Main Content for Wide Screens
+                        Scaffold { innerPadding ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(innerPadding),
+                                contentAlignment = Alignment.TopCenter
+                            ) {
+                                Box(modifier = Modifier.widthIn(max = 1100.dp)) {
+                                    ScreenRouter(
+                                        pagerState = pagerState,
+                                        pagerDestinations = pagerDestinations,
+                                        currentUser = currentUser,
+                                        summary = summary,
+                                        transactions = transactions,
+                                        moneyFlows = moneyFlows,
+                                        wishlist = wishlist,
+                                        savingsTransactions = savingsTransactions,
+                                        budgets = budgets,
+                                        budgetsSummary = budgetsSummary,
+                                        goalsSummary = goalsSummary,
+                                        notificationCenter = notificationCenter,
+                                        notificationActions = notificationActions,
+                                        exportMonths = exportMonths,
+                                        excelFileNameFor = viewModel::excelExportFileName,
+                                        onBuildExcel = viewModel::buildExcelExport,
+                                        allUsersCount = allUsers.size,
+                                        onNavigateTo = navigateToDestination,
+                                        onOpenAddTransaction = {
+                                            editingTransaction = null
+                                            showAddTransactionSheet = true
+                                        },
+                                        onOpenAuthModal = { showAuthModal = true },
+                                        onDeleteTransaction = { transactionToDelete = it },
+                                        onEditTransaction = { item ->
+                                            viewingTransaction = item
+                                        },
+                                        onUpdateSalaryAndPayday = { salary, payday, logThisMonth ->
+                                            viewModel.updateSalaryAndPayday(salary, payday, logThisMonth)
+                                        },
+                                        onAddMoneyFlow = { viewModel.addMoneyFlow(it) },
+                                        onUpdateMoneyFlow = { id, input -> viewModel.updateMoneyFlow(id, input) },
+                                        onDeleteMoneyFlow = { viewModel.deleteMoneyFlow(it) },
+                                        onToggleMoneyFlow = { viewModel.toggleMoneyFlowSettled(it) },
+                                        onAddWishlistItem = { viewModel.addWishlistItem(it) },
+                                        onUpdateWishlistItem = { id, input -> viewModel.updateWishlistItem(id, input) },
+                                        onDeleteWishlistItem = { viewModel.deleteWishlistItem(it) },
+                                        onLookupProduct = viewModel::lookupProduct,
+                                        onToggleWishlist = { viewModel.toggleWishlistItem(it) },
+                                        onAddSavingsTransaction = { viewModel.addSavingsTransaction(it) },
+                                        onUpdateSavingsTransaction = { id, input -> viewModel.updateSavingsTransaction(id, input) },
+                                        onDeleteSavingsTransaction = { viewModel.deleteSavingsTransaction(it) },
+                                        onAddBudget = { viewModel.addBudget(it) },
+                                        onUpdateBudget = { id, input -> viewModel.updateBudget(id, input) },
+                                        onDeleteBudget = { viewModel.deleteBudget(it) },
+                                        onAddGoal = { input, starting -> viewModel.addSavingsGoal(input, starting) },
+                                        onUpdateGoal = { id, input -> viewModel.updateSavingsGoal(id, input) },
+                                        onDeleteGoal = { viewModel.deleteSavingsGoal(it) },
+                                        onContributeToGoal = { goalId, type, amount, note -> viewModel.contributeToGoal(goalId, type, amount, note) },
+                                        onUpdateCurrency = { viewModel.updateCurrency(it) },
+                                        onExportData = viewModel::exportUserDataToJson,
+                                        onImportData = viewModel::importUserDataFromJson,
+                                        onRemoveAccount = removeAccount,
+                                        onUpdateProfile = updateProfile,
+                                        onClearData = clearData,
+                                        onOpenDrawer = { scope.launch { drawerState.open() } }
+                                    )
+                                }
                             }
                         }
                     }
@@ -407,33 +471,7 @@ fun AppShell(
                     gesturesEnabled = drawerState.isOpen ||
                             (currentDestination == AppDestination.HOME && viewingTransaction == null),
                     scrimColor = Color.Black.copy(alpha = 0.55f),
-                    drawerContent = {
-                        ModalDrawerSheet(
-                            drawerContainerColor = MaterialTheme.colorScheme.background,
-                            drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
-                            windowInsets = WindowInsets(0, 0, 0, 0),
-                            modifier = Modifier.width(312.dp)
-                        ) {
-                            AppHubDrawerContent(
-                                currentUser = currentUser,
-                                currentDestination = currentDestination,
-                                accountCount = allUsers.size,
-                                unreadNotifications = notificationCenter.unreadCount,
-                                onNavigate = { dest ->
-                                    scope.launch { drawerState.close() }
-                                    navigateToDestination(dest.route)
-                                },
-                                onSwitchProfile = {
-                                    scope.launch { drawerState.close() }
-                                    showAuthModal = true
-                                },
-                                onExportExcel = {
-                                    scope.launch { drawerState.close() }
-                                    navigateToDestination(AppDestination.EXPORT.route)
-                                }
-                            )
-                        }
-                    }
+                    drawerContent = hubDrawerSheet
                 ) {
                     Scaffold(
                         modifier = Modifier.fillMaxSize(),
@@ -497,9 +535,9 @@ fun AppShell(
                             onUpdateCurrency = { viewModel.updateCurrency(it) },
                             onExportData = viewModel::exportUserDataToJson,
                             onImportData = viewModel::importUserDataFromJson,
-                            onRemoveAccount = { viewModel.deleteCurrentUser() },
-                            onUpdateProfile = { name, email, pfp -> viewModel.updateProfile(name, email, pfp) },
-                            onClearData = { viewModel.clearCurrentUserData() },
+                            onRemoveAccount = removeAccount,
+                            onUpdateProfile = updateProfile,
+                            onClearData = clearData,
                             onOpenDrawer = { scope.launch { drawerState.open() } },
                             dockAddRequest = dockAddRequest,
                             onDockAddRequestHandled = { dockAddRequest = null },
@@ -592,7 +630,7 @@ fun AppShell(
                 val currentEdit = editingTransaction
                 if (currentEdit != null) {
                     viewModel.updateTransaction(
-                        id = currentEdit.id,
+                        original = currentEdit,
                         type = type,
                         title = title,
                         amount = amount,
@@ -601,7 +639,25 @@ fun AppShell(
                         notes = notes,
                         paymentMethod = method,
                         recurrence = recurrence
-                    )
+                    ) { saved ->
+                        scope.launch {
+                            // Switching between expense and income gives the entry a new id, and
+                            // its receipts are filed under type and id, so they move with it.
+                            if (saved.type != currentEdit.type) {
+                                withContext(Dispatchers.IO) {
+                                    TransactionAttachmentManager.moveAttachments(
+                                        context,
+                                        TransactionAttachmentManager.getTransactionKey(currentEdit.type, currentEdit.id),
+                                        TransactionAttachmentManager.getTransactionKey(saved.type, saved.id)
+                                    )
+                                }
+                            }
+                            // A detail page left open on this entry follows it to its new identity.
+                            if (viewingTransaction?.let { it.id == currentEdit.id && it.type == currentEdit.type } == true) {
+                                viewingTransaction = saved
+                            }
+                        }
+                    }
                 } else {
                     viewModel.addTransaction(
                         type = type,
@@ -630,7 +686,7 @@ fun AppShell(
             onSwitchUser = { user ->
                 viewModel.switchUser(user)
             },
-            onRegisterUser = { username, email, displayName, emoji, colorHex, imagePath ->
+            onRegisterUser = { username, email, displayName, emoji, colorHex, imagePath, onResult ->
                 viewModel.registerNewUser(
                     username = username,
                     email = email,
@@ -638,8 +694,8 @@ fun AppShell(
                     avatarEmoji = emoji,
                     avatarColorHex = colorHex,
                     avatarImagePath = imagePath,
-                    onSuccess = {},
-                    onError = {}
+                    onSuccess = { onResult(null) },
+                    onError = { onResult(it) }
                 )
             }
         )
@@ -669,7 +725,11 @@ fun AppShell(
 
     // Transaction Detail View (GPU accelerated parallax slide animation matching Instagram/iOS push physics)
     if (detailSlideProgress > 0f || viewingTransaction != null) {
-        activeDetailTransaction?.let { tx ->
+        activeDetailTransaction?.let { snapshot ->
+            // The stored entry rather than the one tapped, so an edit made from this page shows on
+            // it straight away and a second edit starts from the saved values. The snapshot only
+            // remains for the slide-out after a delete.
+            val tx = transactions.find { it.id == snapshot.id && it.type == snapshot.type } ?: snapshot
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -701,7 +761,7 @@ fun AppShell(
             title = { Text("Delete Transaction?", fontWeight = FontWeight.Bold, color = Color.White) },
             text = {
                 Text(
-                    text = "Are you sure you want to remove \"${tx.title}\" (${currentUser?.currencySymbol ?: "₹"}${String.format("%.0f", tx.amount)})? This cannot be undone.",
+                    text = "Are you sure you want to remove \"${tx.title}\" (${formatMoney(currentUser?.currencySymbol ?: "₹", tx.amount)})? This cannot be undone.",
                     color = Color(0xFFF4F4F6)
                 )
             },
@@ -709,6 +769,7 @@ fun AppShell(
                 Button(
                     onClick = {
                         viewModel.deleteTransaction(tx)
+                        deleteAttachmentsOf(listOf(tx))
                         transactionToDelete = null
                         viewingTransaction = null // Close detail if deleting from there
                     },
@@ -777,7 +838,7 @@ private fun ScreenRouter(
     onExportData: suspend () -> String?,
     onImportData: suspend (String) -> Boolean,
     onRemoveAccount: () -> Unit,
-    onUpdateProfile: (String, String, String?) -> Unit,
+    onUpdateProfile: (String, String, String?, (String?) -> Unit) -> Unit,
     onClearData: () -> Unit,
     onOpenDrawer: () -> Unit = {},
     dockAddRequest: AppDestination? = null,
@@ -893,7 +954,7 @@ private fun ScreenRouter(
                 onExportData = onExportData,
                 onImportData = onImportData,
                 onRemoveAccount = onRemoveAccount,
-                onUpdateProfile = onUpdateProfile,
+                onUpdateProfile = { name, email, pfp -> onUpdateProfile(name, email, pfp) {} },
                 onClearData = onClearData,
                 onBackToHome = { onNavigateTo(AppDestination.HOME.route) }
             )
@@ -968,10 +1029,10 @@ private val DockItemSize = 42.dp
 
 // Accent of the page's own add FAB; null for pages without one (dock button shows the "O").
 private fun AppDestination.dockAddAccent(): Color? = when (this) {
-    AppDestination.TRANSACTIONS -> Color(0xFFFF6B6B)
-    AppDestination.WISHLIST -> Color(0xFFFD79A8)
-    AppDestination.MONEY_FLOW -> Color(0xFF10B981)
-    AppDestination.BUDGETS -> Color(0xFF0984E3)
+    AppDestination.TRANSACTIONS,
+    AppDestination.WISHLIST,
+    AppDestination.MONEY_FLOW,
+    AppDestination.BUDGETS -> Color(0xFF87CEEB)
     AppDestination.HOME, AppDestination.SAVINGS, AppDestination.PROFILE, AppDestination.SETTINGS,
     AppDestination.NOTIFICATIONS, AppDestination.EXPORT -> null
 }

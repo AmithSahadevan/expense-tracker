@@ -114,4 +114,30 @@ class TransactionNotificationParserTest {
 
         assertNull(parsed)
     }
+
+    @Test
+    fun testReferenceInABankEmailAlert() {
+        // A Gmail notification: sender, subject, then the start of the email.
+        val parsed = TransactionNotificationParser.parse(
+            "HDFC Bank InstaAlerts",
+            "You have done a UPI txn. Check details!",
+            "Dear Customer, Rs.250.00 has been debited from account 1234 to VPA cafe@okaxis on 14-11-26. " +
+                "Your UPI transaction reference number is 432112345678."
+        )
+
+        assertNotNull(parsed)
+        assertEquals(TransactionType.EXPENSE, parsed!!.type)
+        assertEquals(250.0, parsed.amount, 0.001)
+        assertEquals("432112345678", parsed.referenceId)
+    }
+
+    @Test
+    fun testReferenceAfterTransactionReferenceNoLabel() {
+        val parsed = TransactionNotificationParser.parse(
+            "Axis Bank",
+            "INR 999.00 debited from A/c XX4321. Transaction Reference No: 432199998888"
+        )
+
+        assertEquals("432199998888", parsed!!.referenceId)
+    }
 }

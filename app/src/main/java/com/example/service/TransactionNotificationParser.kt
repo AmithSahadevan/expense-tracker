@@ -177,14 +177,19 @@ object TransactionNotificationParser {
 
     private fun extractReferenceId(text: String): String? {
         val matcher = REF_ID_PATTERN.matcher(text)
-        while (matcher.find()) {
-            val ref = matcher.group(1)?.trim() ?: continue
+        var found = matcher.find()
+        while (found) {
+            val ref = matcher.group(1)?.trim().orEmpty()
             // A real reference always contains at least one digit; a label word like "Number"
             // never does. Without this check "Reference Number is 66366448XXXX" yields the word
             // "Number" as the reference, which is then identical for every such notification.
             if (ref.length >= 6 && ref.any { it.isDigit() }) {
                 return ref
             }
+            // The rejected word can itself open the label, as "reference" does in "UPI
+            // transaction reference number is 4321…", so search again starting from it rather than
+            // after it. Each retry starts further along, so this always ends.
+            found = matcher.find(matcher.start(1))
         }
         return null
     }

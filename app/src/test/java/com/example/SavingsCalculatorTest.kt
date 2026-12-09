@@ -99,8 +99,10 @@ class SavingsCalculatorTest {
     }
 
     @Test
-    fun moneyFormattingDropsZeroDecimals() {
+    fun moneyIsDisplayedInWholeRupees() {
         assertEquals("₹8,000", formatMoney("₹", 8_000.0))
-        assertEquals("₹8,000.50", formatMoney("₹", 8_000.5))
+        assertEquals("₹8,001", formatMoney("₹", 8_000.5))
+        assertEquals("₹8,000", formatMoney("₹", 8_000.49))
+        assertEquals("the sign is left to the caller", "₹8,000", formatMoney("₹", -8_000.0))
     }
 }

@@ -64,16 +64,19 @@ fun UserAuthModal(
     sheetState: SheetState,
     onDismiss: () -> Unit,
     onSwitchUser: (UserEntity) -> Unit,
+    /** Ends by calling onResult with null once the account exists, or with the reason it was refused. */
     onRegisterUser: (
         username: String,
         email: String,
         displayName: String,
         emoji: String,
         colorHex: String,
-        avatarImagePath: String?
+        avatarImagePath: String?,
+        onResult: (error: String?) -> Unit
     ) -> Unit
 ) {
     var isRegistering by remember { mutableStateOf(false) }
+    var isSubmitting by remember { mutableStateOf(false) }
     var newUsername by remember { mutableStateOf("") }
     var newDisplayName by remember { mutableStateOf("") }
     var newEmail by remember { mutableStateOf("") }
@@ -470,6 +473,9 @@ fun UserAuthModal(
                                 formError = "Please enter a valid email"
                                 return@Button
                             }
+                            isSubmitting = true
+                            // Stays open until the account exists: a taken username or email is
+                            // reported here instead of the sheet closing as if it had worked.
                             onRegisterUser(
                                 newUsername,
                                 newEmail,
@@ -477,9 +483,12 @@ fun UserAuthModal(
                                 "🦊",
                                 selectedColorHex,
                                 selectedImagePath
-                            )
-                            onDismiss()
+                            ) { error ->
+                                isSubmitting = false
+                                if (error == null) onDismiss() else formError = error
+                            }
                         },
+                        enabled = !isSubmitting,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Color.White,

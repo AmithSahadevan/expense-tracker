@@ -221,6 +221,33 @@ object TransactionAttachmentManager {
         return currentList
     }
 
+    /**
+     * Re-files a transaction's attachments under [toKey]. Needed when an entry moves between the
+     * expense and income ledgers: its type and id both change, and with them the key that finds
+     * its receipts.
+     */
+    fun moveAttachments(context: Context, fromKey: String, toKey: String) {
+        if (fromKey == toKey) return
+        val existing = loadAttachments(context, fromKey)
+        if (existing.isNotEmpty()) {
+            val targetDir = getAttachmentsDirectory(context, toKey)
+            val moved = existing.mapNotNull { attachment ->
+                val source = File(attachment.filePath)
+                val target = File(targetDir, source.name)
+                val relocated = source.renameTo(target) ||
+                    runCatching { source.copyTo(target, overwrite = true); source.delete() }.isSuccess
+                if (relocated) attachment.copy(filePath = target.absolutePath) else null
+            }
+            saveAttachments(context, toKey, loadAttachments(context, toKey) + moved)
+        }
+        deleteAttachments(context, fromKey)
+    }
+
+    /** Removes every file stored for a transaction, once the transaction itself is gone. */
+    fun deleteAttachments(context: Context, key: String) {
+        File(context.filesDir, "transaction_attachments/$key").deleteRecursively()
+    }
+
     fun createTempCameraUri(context: Context): Uri {
         val cacheDir = File(context.cacheDir, "camera_photos")
         if (!cacheDir.exists()) cacheDir.mkdirs()

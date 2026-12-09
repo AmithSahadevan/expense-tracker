@@ -1,7 +1,6 @@
 package com.example.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.entities.BudgetEntity
 import com.example.data.local.entities.CategoryEntity
@@ -495,8 +494,13 @@ class ExpenseTrackerViewModel(
         }
     }
 
+    /**
+     * Saves an edit to [original]. [type] may differ from the original's, in which case the entry
+     * moves between the expense and income ledgers and gets a new id; [onSaved] receives the entry
+     * as stored, so callers holding on to the old one can follow it.
+     */
     fun updateTransaction(
-        id: Long,
+        original: TransactionItem,
         type: TransactionType,
         title: String,
         amount: Double,
@@ -504,35 +508,25 @@ class ExpenseTrackerViewModel(
         date: Long,
         notes: String = "",
         paymentMethod: String = "CARD",
-        recurrence: String = "NONE"
+        recurrence: String = "NONE",
+        onSaved: (TransactionItem) -> Unit = {}
     ) {
         val user = currentUser.value ?: return
+        if (original.userId != user.id) return
         viewModelScope.launch {
-            if (type == TransactionType.EXPENSE) {
-                repository.updateExpense(
-                    userId = user.id,
-                    id = id,
-                    title = title,
-                    amount = amount,
-                    category = category,
-                    date = date,
-                    notes = notes,
-                    paymentMethod = paymentMethod,
-                    recurrence = recurrence
-                )
-            } else {
-                repository.updateIncome(
-                    userId = user.id,
-                    id = id,
-                    title = title,
-                    amount = amount,
-                    category = category,
-                    date = date,
-                    notes = notes,
-                    paymentMethod = paymentMethod,
-                    recurrence = recurrence
-                )
-            }
+            repository.updateTransaction(
+                userId = user.id,
+                originalId = original.id,
+                originalType = original.type,
+                type = type,
+                title = title,
+                amount = amount,
+                category = category,
+                date = date,
+                notes = notes,
+                paymentMethod = paymentMethod,
+                recurrence = recurrence
+            )?.let(onSaved)
         }
     }
 
@@ -889,16 +883,18 @@ class ExpenseTrackerViewModel(
         authRepository.logout()
     }
 
-    fun updateProfile(displayName: String, email: String, avatarImagePath: String?) {
+    /** [onResult] receives null once saved, or the reason the edit was refused. */
+    fun updateProfile(
+        displayName: String,
+        email: String,
+        avatarImagePath: String?,
+        onResult: (error: String?) -> Unit = {}
+    ) {
         val user = currentUser.value ?: return
         viewModelScope.launch {
-            authRepository.updateUser(
-                user.copy(
-                    displayName = displayName,
-                    email = email,
-                    avatarImagePath = avatarImagePath
-                )
-            )
+            authRepository.updateProfile(user.id, displayName, email, avatarImagePath)
+                .onSuccess { onResult(null) }
+                .onFailure { onResult(it.message ?: "Could not update the profile") }
         }
     }
 
@@ -948,18 +944,3 @@ class ExpenseTrackerViewModel(
 
 /** How often the notification centre re-checks the clock while the app is open. */
 private const val NOTIFICATION_CLOCK_TICK_MS = 15 * 60 * 1000L
-
-class ExpenseTrackerViewModelFactory(
-    private val authRepository: AuthRepository,
-    private val repository: ExpenseTrackerRepository,
-    private val productLookup: ProductLookupService,
-    private val notificationStore: NotificationStateStore = NotificationStateStore()
-) : ViewModelProvider.Factory {
-    @Suppress("UNCHECKED_CAST")
-    override fun <T : ViewModel> create(modelClass: Class<T>): T {
-        if (modelClass.isAssignableFrom(ExpenseTrackerViewModel::class.java)) {
-            return ExpenseTrackerViewModel(authRepository, repository, productLookup, notificationStore) as T
-        }
-        throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
-    }
-}

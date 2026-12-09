@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -74,10 +75,12 @@ fun ProfileScreen(
     transactions: List<TransactionItem>,
     onOpenAuthModal: () -> Unit,
     onRemoveAccount: () -> Unit,
-    onUpdateProfile: (String, String, String?) -> Unit,
+    /** Name, email, avatar, then a callback receiving null once saved or the reason it was refused. */
+    onUpdateProfile: (String, String, String?, (String?) -> Unit) -> Unit,
     onBackToHome: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val currency = currentUser?.currencySymbol ?: "₹"
     val onSurface = MaterialTheme.colorScheme.onSurface
     val userColor = remember(currentUser?.avatarColorHex, onSurface) {
@@ -297,8 +300,13 @@ fun ProfileScreen(
         var nameInput by remember { mutableStateOf(currentUser.displayName) }
         var emailInput by remember { mutableStateOf(currentUser.email) }
         var selectedPfp by remember { mutableStateOf(currentUser.avatarImagePath) }
+        var profileError by remember { mutableStateOf<String?>(null) }
+        var isSaving by remember { mutableStateOf(false) }
 
-        val pfpImages = remember { (1..10).map { "pfp/pfp_$it.jpg" } }
+        // Only the pictures that actually ship: offering a missing one leaves a blank avatar.
+        val pfpImages = remember {
+            runCatching { context.assets.list("pfp") }.getOrNull().orEmpty().sorted().map { "pfp/$it" }
+        }
 
         AlertDialog(
             onDismissRequest = { showEditProfileDialog = false },
@@ -352,7 +360,10 @@ fun ProfileScreen(
 
                     OutlinedTextField(
                         value = nameInput,
-                        onValueChange = { nameInput = it },
+                        onValueChange = {
+                            nameInput = it
+                            profileError = null
+                        },
                         label = { Text("Display Name", color = Color(0xFF94A3B8)) },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
@@ -367,11 +378,17 @@ fun ProfileScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
 
+                    val error = profileError
                     OutlinedTextField(
                         value = emailInput,
-                        onValueChange = { emailInput = it },
+                        onValueChange = {
+                            emailInput = it
+                            profileError = null
+                        },
                         label = { Text("Email Address", color = Color(0xFF94A3B8)) },
                         singleLine = true,
+                        isError = error != null,
+                        supportingText = if (error != null) ({ Text(error) }) else null,
                         shape = RoundedCornerShape(12.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = Color.White,
@@ -388,9 +405,15 @@ fun ProfileScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        onUpdateProfile(nameInput, emailInput, selectedPfp)
-                        showEditProfileDialog = false
+                        isSaving = true
+                        // Closes only once saved; a refused edit (e.g. an email another profile
+                        // uses) stays open with the reason under the email field.
+                        onUpdateProfile(nameInput, emailInput, selectedPfp) { error ->
+                            isSaving = false
+                            if (error == null) showEditProfileDialog = false else profileError = error
+                        }
                     },
+                    enabled = !isSaving,
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color.White,

@@ -234,13 +234,21 @@ data class CategoryEntity(
 data class ProcessedNotificationEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val userId: Long,
+    // Identifies the notification itself (its slot and text) so a re-post is recognised. Rows from
+    // before version 11 hold the older REF_/NOREF_ keys instead, which never collide with these.
     val fingerprint: String,
     val referenceId: String? = null,
     val amount: Double,
-    val direction: String, // "DEBIT" or "CREDIT"
+    val direction: String, // TransactionType name: "EXPENSE" or "INCOME"
     val merchant: String,
     val packageSource: String = "",
+    // When the payment happened according to the notification.
     val timestamp: Long = System.currentTimeMillis(),
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    // The ledger entry this notification created or was folded into: an expense or income id,
+    // depending on direction. Null for rows stored before version 11.
+    val entryId: Long? = null,
+    // Who sent it: kind, app and, for SMS and email, the sender. Empty before version 11.
+    @ColumnInfo(defaultValue = "") val sourceKey: String = ""
 )
 

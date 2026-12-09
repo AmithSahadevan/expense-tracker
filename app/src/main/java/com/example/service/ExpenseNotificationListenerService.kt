@@ -9,12 +9,7 @@ import android.service.notification.StatusBarNotification
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import com.example.data.local.AppDatabase
-import com.example.data.local.entities.CategoryEntity
-import com.example.data.local.entities.ExpenseEntity
-import com.example.data.local.entities.IncomeEntity
-import com.example.data.local.entities.ProcessedNotificationEntity
 import com.example.data.local.preferences.TransactionDetectionPreferences
-import com.example.data.model.TransactionType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -68,6 +63,10 @@ class ExpenseNotificationListenerService : NotificationListenerService() {
     private fun handleNotification(sbn: StatusBarNotification) {
         if (!TransactionDetectionPreferences.isAutoDetectionEnabled(this)) return
 
+        // Our own "Transaction tracked!" confirmation repeats the amount and the merchant, and a
+        // merchant name containing a word like "paid" would make it parse as a brand new payment.
+        if (sbn.packageName == applicationContext.packageName) return
+
         val notification = sbn.notification ?: return
 
         // A group summary mirrors the content of a child notification, so processing both would
@@ -91,15 +90,23 @@ class ExpenseNotificationListenerService : NotificationListenerService() {
             recentNotificationKeys[contentKey] = now
         }
 
-        val parsed = TransactionNotificationParser.parse(title, text, bigText, postTime) ?: return
+        // The notification's own timestamp (the SMS or email time) survives re-posts; the posting
+        // time does not, and a re-post must not look like a new payment.
+        val eventTime = TransactionDeduplicator.eventTime(notification.`when`, postTime)
+        val parsed = TransactionNotificationParser.parse(title, text, bigText, eventTime) ?: return
+        val incoming = IncomingNotification(
+            parsed = parsed,
+            source = NotificationSource.classify(packageName, notification.category, title),
+            identity = TransactionDeduplicator.notificationIdentity(sbn.key, title, text, bigText)
+        )
 
         serviceScope.launch {
             // The bank, the payment app and a caller-ID app all notify within milliseconds of each
             // other. Without this lock each coroutine runs its duplicate check before any of them
-            // has written a fingerprint, so every notification creates its own transaction.
+            // has been written, so every notification creates its own transaction.
             processingLock.withLock {
                 try {
-                    recordTransaction(parsed, packageName)
+                    recordTransaction(incoming)
                 } catch (e: Exception) {
                     Log.e(TAG, "Error processing transaction notification", e)
                 }
@@ -107,106 +114,41 @@ class ExpenseNotificationListenerService : NotificationListenerService() {
         }
     }
 
-    private suspend fun recordTransaction(
-        parsed: ParsedNotificationTransaction,
-        packageName: String
-    ) {
+    private suspend fun recordTransaction(incoming: IncomingNotification) {
         val db = AppDatabase.getInstance(applicationContext)
 
-        var userId = TransactionDetectionPreferences.getActiveUserId(applicationContext)
-        if (userId <= 0) {
-            val users = db.userDao().getAllUsers().firstOrNull()
-            if (!users.isNullOrEmpty()) {
-                userId = users.first().id
-                TransactionDetectionPreferences.setActiveUserId(applicationContext, userId)
+        // The stored id can outlive its profile, and a payment filed under a deleted account would
+        // be invisible to everyone, so it is only used while that profile still exists.
+        val storedUserId = TransactionDetectionPreferences.getActiveUserId(applicationContext)
+        val user = storedUserId.takeIf { it > 0 }?.let { db.userDao().findUserById(it) }
+            ?: db.userDao().getAllUsers().firstOrNull()?.firstOrNull()?.also {
+                TransactionDetectionPreferences.setActiveUserId(applicationContext, it.id)
             }
-        }
 
-        if (userId <= 0) {
+        if (user == null) {
             Log.w(TAG, "No active user found to process notification")
             return
         }
 
-        val record = ProcessedNotificationEntity(
-            userId = userId,
-            fingerprint = TransactionDeduplicator.generateFingerprint(parsed),
-            referenceId = parsed.referenceId,
-            amount = parsed.amount,
-            direction = parsed.type.name,
-            merchant = parsed.merchantOrSender,
-            packageSource = packageName,
-            timestamp = parsed.timestamp
+        val parsed = incoming.parsed
+        val outcome = DetectedTransactionRecorder.record(db, user.id, incoming)
+        // e.g. "Merged: same payment reported by another source (EXPENSE 250.0, SMS|...|hdfcbk)".
+        // `adb logcat -s ExpenseNotifListener` shows why each notification was recorded or not.
+        Log.i(
+            TAG,
+            "${outcome.javaClass.simpleName}: ${outcome.reason} (${parsed.type} ${parsed.amount}, ${incoming.source.key})"
         )
 
-        if (TransactionDeduplicator.isDuplicate(userId, parsed, db)) {
-            Log.i(TAG, "Duplicate transaction notification ignored: ${parsed.amount} from $packageName")
-            // Remember it anyway, so a third notification for the same payment still matches once
-            // the original record ages out of the dedup window.
-            db.processedNotificationDao().insert(record)
-            return
-        }
-
-        // Record the fingerprint before the ledger write: if the insert below throws, the next
-        // notification for this payment must not be treated as a brand new transaction.
-        db.processedNotificationDao().insert(record)
-
-        db.categoryDao().cleanupDuplicateAutoCategories(userId)
-        val customCategories = db.categoryDao().getCustomCategoriesListForUser(userId)
-        val hasAutoCategory = customCategories.any { it.name.equals("Auto", ignoreCase = true) }
-        if (!hasAutoCategory) {
-            db.categoryDao().insertCategory(
-                CategoryEntity(
-                    userId = userId,
-                    name = "Auto",
-                    emoji = "🤖",
-                    type = "EXPENSE",
-                    colorHex = "#6366F1"
-                )
+        if (outcome is DetectedTransactionRecorder.Outcome.Recorded) {
+            TransactionTrackedNotifier.notifyTracked(
+                context = applicationContext,
+                type = parsed.type,
+                amount = parsed.amount,
+                merchantOrSender = parsed.merchantOrSender,
+                currencySymbol = user.currencySymbol,
+                rowId = outcome.entryId
             )
         }
-
-        val notesText = if (!parsed.referenceId.isNullOrBlank()) {
-            "Ref: ${parsed.referenceId}"
-        } else {
-            "Auto-detected from notification"
-        }
-
-        val rowId = if (parsed.type == TransactionType.EXPENSE) {
-            db.transactionDao().insertExpense(
-                ExpenseEntity(
-                    userId = userId,
-                    title = parsed.merchantOrSender,
-                    amount = parsed.amount,
-                    category = "Auto",
-                    date = parsed.timestamp,
-                    paymentMethod = "notification_auto",
-                    notes = notesText
-                )
-            )
-        } else {
-            db.transactionDao().insertIncome(
-                IncomeEntity(
-                    userId = userId,
-                    title = parsed.merchantOrSender,
-                    amount = parsed.amount,
-                    category = "Auto",
-                    date = parsed.timestamp,
-                    paymentMethod = "notification_auto",
-                    notes = notesText
-                )
-            )
-        }
-
-        Log.i(TAG, "Auto-created ${parsed.type} of ${parsed.amount} for user $userId from $packageName")
-
-        TransactionTrackedNotifier.notifyTracked(
-            context = applicationContext,
-            type = parsed.type,
-            amount = parsed.amount,
-            merchantOrSender = parsed.merchantOrSender,
-            currencySymbol = db.userDao().findUserById(userId)?.currencySymbol ?: "₹",
-            rowId = rowId
-        )
 
         val now = System.currentTimeMillis()
         if (now - lastCleanupAt > CLEANUP_INTERVAL_MS) {

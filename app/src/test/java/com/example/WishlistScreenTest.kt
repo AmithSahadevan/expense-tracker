@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -46,39 +47,49 @@ class WishlistScreenTest {
         }
     }
 
+    // Grid cards show only the picture and name; the store and affordability are on the item's page.
+
     @Test
-    fun cardShowsAmountNeededFromAdultMoneyNotCanAfford() {
+    fun itemPageShowsAmountNeededFromAdultMoneyNotCanAfford() {
         // Adult Money = ₹20,000; the ₹40,000 Emergency Fund is never given to the wishlist.
         showWishlist(listOf(laptop), adultMoney = 20_000.0)
 
-        composeTestRule.onNodeWithTag("wishlist_card_1").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("wishlist_card_1").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithText("Croma", substring = true).assertExists()
         composeTestRule.onNodeWithText("₹8,000 more needed", substring = true).assertExists()
         composeTestRule.onNodeWithText("Can afford", substring = true).assertDoesNotExist()
     }
 
     @Test
-    fun cardShowsCanAffordAndWhatRemains() {
+    fun itemPageShowsCanAffordAndWhatRemains() {
         showWishlist(listOf(laptop), adultMoney = 30_000.0)
 
+        composeTestRule.onNodeWithTag("wishlist_card_1").performClick()
         composeTestRule.onNodeWithText("Can afford", substring = true).assertExists()
-        composeTestRule.onNodeWithText("₹2,000 left after purchase", substring = true).assertExists()
+        composeTestRule.onNodeWithText("Remaining after purchase").assertExists()
+        composeTestRule.onNodeWithText("₹2,000").assertExists()
         composeTestRule.onNodeWithText("more needed", substring = true).assertDoesNotExist()
+    }
+
+    /** The filters live in the menu behind the funnel button. */
+    private fun pickFilter(tag: String) {
+        composeTestRule.onNodeWithContentDescription("Filter Wishlist").performClick()
+        composeTestRule.onNodeWithTag(tag).performClick()
     }
 
     @Test
     fun filtersSplitItemsByAdultMoney() {
         showWishlist(listOf(laptop, mouse), adultMoney = 20_000.0)
 
-        composeTestRule.onNodeWithTag("wishlist_filter_can_afford").performClick()
+        pickFilter("wishlist_filter_can_afford")
         composeTestRule.onNodeWithTag("wishlist_card_2").assertExists()
         composeTestRule.onNodeWithTag("wishlist_card_1").assertDoesNotExist()
 
-        composeTestRule.onNodeWithTag("wishlist_filter_need_more").performClick()
+        pickFilter("wishlist_filter_need_more")
         composeTestRule.onNodeWithTag("wishlist_card_1").assertExists()
         composeTestRule.onNodeWithTag("wishlist_card_2").assertDoesNotExist()
 
-        composeTestRule.onNodeWithTag("wishlist_filter_all").performClick()
+        pickFilter("wishlist_filter_all")
         composeTestRule.onNodeWithTag("wishlist_card_1").assertExists()
         composeTestRule.onNodeWithTag("wishlist_card_2").assertExists()
     }

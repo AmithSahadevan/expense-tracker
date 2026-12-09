@@ -56,6 +56,8 @@ import com.example.data.model.CategoryInfo
 import com.example.data.model.CategoryRegistry
 import com.example.data.model.TransactionItem
 import com.example.data.model.TransactionType
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -87,13 +89,16 @@ fun AddTransactionSheet(
     var selectedType by remember(initialItem) {
         mutableStateOf(initialItem?.type ?: TransactionType.EXPENSE)
     }
+    // Paise are kept: auto-detected payments carry them, and an edit must not round them away.
     var amountText by remember(initialItem) {
-        mutableStateOf(if (initialItem != null) String.format(Locale.US, "%.0f", initialItem.amount) else "")
+        mutableStateOf(initialItem?.amount?.let(::editableAmount) ?: "")
     }
     var titleText by remember(initialItem) {
         mutableStateOf(initialItem?.title ?: "")
     }
-    var selectedCategory by remember(initialItem, selectedType) {
+    // Not keyed on the type: the Expense/Income toggles reset the category themselves, and a key
+    // would put an edited entry's old category back after the switch.
+    var selectedCategory by remember(initialItem) {
         mutableStateOf(
             initialItem?.category
                 ?: if (selectedType == TransactionType.EXPENSE)
@@ -132,6 +137,7 @@ fun AddTransactionSheet(
 
     val allCategories = (defaultCategories + userCustomForType)
         .filter { !it.name.equals("Auto", ignoreCase = true) }
+        .distinctBy { it.name.trim().lowercase() }
 
     val dateFormatter = remember { SimpleDateFormat("EEE, MMM d, yyyy", Locale.getDefault()) }
 
@@ -275,8 +281,10 @@ fun AddTransactionSheet(
             OutlinedTextField(
                 value = amountText,
                 onValueChange = {
-                    if (it.all { c -> c.isDigit() }) {
-                        amountText = it
+                    // Some keyboards offer a comma as the decimal separator.
+                    val entry = it.replace(',', '.')
+                    if (AMOUNT_ENTRY.matches(entry)) {
+                        amountText = entry
                         errorMessage = null
                     }
                 },
@@ -291,7 +299,7 @@ fun AddTransactionSheet(
                     )
                 },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 textStyle = MaterialTheme.typography.headlineMedium.copy(
                     fontWeight = FontWeight.Black,
                     fontSize = 28.sp,
@@ -328,7 +336,8 @@ fun AddTransactionSheet(
                             .clip(RoundedCornerShape(10.dp))
                             .clickable {
                                 val current = amountText.toDoubleOrNull() ?: 0.0
-                                amountText = String.format(Locale.US, "%.0f", current + bump)
+                                amountText = editableAmount(current + bump)
+                                errorMessage = null
                             }
                     ) {
                         Text(
@@ -708,13 +717,13 @@ fun AddTransactionSheet(
                         errorMessage = "Please enter a valid amount greater than 0"
                         return@Button
                     }
-                    val finalTitle = titleText.ifBlank { selectedCategory }
+                    val finalTitle = titleText.trim().ifBlank { selectedCategory }
                     onSaveTransaction(
                         selectedType,
                         finalTitle,
                         amount,
                         selectedCategory,
-                        notesText,
+                        notesText.trim(),
                         paymentMethod,
                         selectedDate,
                         recurrence
@@ -862,3 +871,10 @@ fun AddTransactionSheet(
         )
     }
 }
+
+/** What the amount field accepts while typing: digits with at most one point and two decimals. */
+internal val AMOUNT_ENTRY = Regex("""\d*\.?\d{0,2}""")
+
+/** An amount as the field shows it: "250" when whole, "99.5" or "1234.56" otherwise. */
+internal fun editableAmount(amount: Double): String =
+    BigDecimal.valueOf(amount).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()

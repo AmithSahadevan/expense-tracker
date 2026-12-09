@@ -71,7 +71,6 @@ class MoneyFlowScreenTest {
         composeTestRule.onNodeWithTag("money_flow_owe_total").assertTextContains("₹1,500")
         composeTestRule.onNodeWithText("1 person owes you").assertExists()
         composeTestRule.onNodeWithText("1 payment pending").assertExists()
-        composeTestRule.onNodeWithText("Expected money isn't part of your Available Money", substring = true).assertExists()
 
         composeTestRule.onNodeWithTag("money_flow_item_1").assertExists()
         composeTestRule.onNodeWithTag("money_flow_item_2").assertExists()

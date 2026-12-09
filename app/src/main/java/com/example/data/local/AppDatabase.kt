@@ -42,7 +42,7 @@ import com.example.data.local.entities.WishlistItemEntity
         GoalContributionEntity::class,
         ProcessedNotificationEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -151,6 +151,15 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        // Detected notifications are linked to the ledger entry they belong to, and remember who
+        // sent them, so duplicates are judged per payment. Older rows keep null and ''.
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE processed_notifications ADD COLUMN entryId INTEGER")
+                db.execSQL("ALTER TABLE processed_notifications ADD COLUMN sourceKey TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -165,7 +174,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_6_7,
                         MIGRATION_7_8,
                         MIGRATION_8_9,
-                        MIGRATION_9_10
+                        MIGRATION_9_10,
+                        MIGRATION_10_11
                     )
                     .fallbackToDestructiveMigration()
                     .fallbackToDestructiveMigrationOnDowngrade()

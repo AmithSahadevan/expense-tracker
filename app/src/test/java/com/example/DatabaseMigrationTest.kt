@@ -77,6 +77,17 @@ class DatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun upgradeFromVersion10KeepsDetectionHistory() = runBlocking {
+        withLegacyDatabase(version = 10) { database ->
+            val row = database.processedNotificationDao().findByReferenceId(1, "432112345678", "EXPENSE")!!
+            assertEquals(250.0, row.amount, 0.001)
+            assertNull("history from before the upgrade isn't linked to a payment", row.entryId)
+            assertEquals("", row.sourceKey)
+            assertLegacyMoneyFlowKept(database)
+        }
+    }
+
     private suspend fun assertLegacyBudgetKept(database: AppDatabase) {
         val budget = database.budgetDao().getBudgetsForUser(1).first().single()
         assertEquals("Food", budget.category)
@@ -141,7 +152,8 @@ class DatabaseMigrationTest {
                 AppDatabase.MIGRATION_6_7,
                 AppDatabase.MIGRATION_7_8,
                 AppDatabase.MIGRATION_8_9,
-                AppDatabase.MIGRATION_9_10
+                AppDatabase.MIGRATION_9_10,
+                AppDatabase.MIGRATION_10_11
             )
             .build()
         try {
@@ -152,7 +164,7 @@ class DatabaseMigrationTest {
         }
     }
 
-    /** Writes a database file in the shape of app schema [version] (3-8), holding one record per feature. */
+    /** Writes a database file in the shape of app schema [version] (3-10), holding one record per feature. */
     fun createLegacyDatabase(version: Int) {
         context.deleteDatabase(name)
         Room.databaseBuilder(context, AppDatabase::class.java, name).build().apply {
@@ -160,6 +172,27 @@ class DatabaseMigrationTest {
             close()
         }
         SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            if (version < 11) {
+                // processed_notifications arrived in version 10 and was linked to payments in 11.
+                db.execSQL("DROP TABLE processed_notifications")
+                if (version == 10) {
+                    db.execSQL(
+                        "CREATE TABLE processed_notifications (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                            "userId INTEGER NOT NULL, fingerprint TEXT NOT NULL, referenceId TEXT, amount REAL NOT NULL, " +
+                            "direction TEXT NOT NULL, merchant TEXT NOT NULL, packageSource TEXT NOT NULL DEFAULT '', " +
+                            "timestamp INTEGER NOT NULL DEFAULT 0, createdAt INTEGER NOT NULL DEFAULT 0)"
+                    )
+                    db.execSQL("CREATE INDEX index_processed_notifications_userId ON processed_notifications (userId)")
+                    db.execSQL("CREATE INDEX index_processed_notifications_fingerprint ON processed_notifications (fingerprint)")
+                    db.execSQL("CREATE INDEX index_processed_notifications_referenceId ON processed_notifications (referenceId)")
+                    db.execSQL(
+                        "INSERT INTO processed_notifications (userId, fingerprint, referenceId, amount, direction, merchant, " +
+                            "packageSource, timestamp, createdAt) VALUES (1, 'REF_EXPENSE_432112345678', '432112345678', " +
+                            "250.0, 'EXPENSE', 'Cafe', 'com.google.android.apps.messaging', $LEGACY_CREATED_AT, $LEGACY_CREATED_AT)"
+                    )
+                }
+            }
+
             if (version < 6) {
                 // money_flow had no editable `date` column before version 6.
                 db.execSQL("DROP TABLE money_flow")

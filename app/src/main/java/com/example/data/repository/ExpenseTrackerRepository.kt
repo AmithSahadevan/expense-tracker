@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import androidx.room.withTransaction
 import com.example.data.local.AppDatabase
 import com.example.data.local.dao.BudgetDao
 import com.example.data.local.dao.CategoryDao
@@ -33,24 +34,14 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
-class ExpenseTrackerRepository(
-    private val transactionDao: TransactionDao,
-    private val savingsDao: SavingsDao,
-    private val moneyFlowDao: MoneyFlowDao,
-    private val wishlistDao: WishlistDao,
-    private val budgetDao: BudgetDao,
-    private val userDao: UserDao,
-    private val categoryDao: CategoryDao
-) {
-    constructor(database: AppDatabase) : this(
-        transactionDao = database.transactionDao(),
-        savingsDao = database.savingsDao(),
-        moneyFlowDao = database.moneyFlowDao(),
-        wishlistDao = database.wishlistDao(),
-        budgetDao = database.budgetDao(),
-        userDao = database.userDao(),
-        categoryDao = database.categoryDao()
-    )
+class ExpenseTrackerRepository(private val database: AppDatabase) {
+    private val transactionDao: TransactionDao = database.transactionDao()
+    private val savingsDao: SavingsDao = database.savingsDao()
+    private val moneyFlowDao: MoneyFlowDao = database.moneyFlowDao()
+    private val wishlistDao: WishlistDao = database.wishlistDao()
+    private val budgetDao: BudgetDao = database.budgetDao()
+    private val userDao: UserDao = database.userDao()
+    private val categoryDao: CategoryDao = database.categoryDao()
 
     // --- Unified Transactions Flow (Isolated by User) ---
     fun getTransactionsForUser(userId: Long): Flow<List<TransactionItem>> {
@@ -121,31 +112,6 @@ class ExpenseTrackerRepository(
         transactionDao.insertExpense(entity)
     }
 
-    suspend fun updateExpense(
-        userId: Long,
-        id: Long,
-        title: String,
-        amount: Double,
-        category: String,
-        date: Long,
-        notes: String = "",
-        paymentMethod: String = "CARD",
-        recurrence: String = "NONE"
-    ) = withContext(Dispatchers.IO) {
-        val entity = ExpenseEntity(
-            id = id,
-            userId = userId,
-            title = title,
-            amount = amount,
-            category = category,
-            date = date,
-            notes = notes,
-            paymentMethod = paymentMethod,
-            recurrence = recurrence
-        )
-        transactionDao.updateExpense(entity)
-    }
-
     suspend fun addIncome(
         userId: Long,
         title: String,
@@ -169,29 +135,76 @@ class ExpenseTrackerRepository(
         transactionDao.insertIncome(entity)
     }
 
-    suspend fun updateIncome(
+    /**
+     * Saves an edit to the ledger entry [originalId] of [originalType].
+     *
+     * Expenses and income are separate tables with their own id sequences, so an id only means
+     * something together with its type. Changing the type therefore moves the entry: it is removed
+     * from one table and re-created in the other, in a single transaction. (Updating the other
+     * table by the old id would overwrite whichever unrelated entry happens to share that id.)
+     *
+     * Returns the entry as saved, carrying its new id if it moved, or null when the original no
+     * longer exists or belongs to another user.
+     */
+    suspend fun updateTransaction(
         userId: Long,
-        id: Long,
+        originalId: Long,
+        originalType: TransactionType,
+        type: TransactionType,
         title: String,
         amount: Double,
         category: String,
         date: Long,
         notes: String = "",
-        paymentMethod: String = "BANK",
+        paymentMethod: String = "CARD",
         recurrence: String = "NONE"
-    ) = withContext(Dispatchers.IO) {
-        val entity = IncomeEntity(
-            id = id,
+    ): TransactionItem? = database.withTransaction {
+        // When it was first recorded survives the edit, including a move between tables.
+        val createdAt = when (originalType) {
+            TransactionType.EXPENSE -> transactionDao.getExpenseById(originalId, userId)?.createdAt
+            TransactionType.INCOME -> transactionDao.getIncomeById(originalId, userId)?.createdAt
+        } ?: return@withTransaction null
+
+        fun expense(id: Long) = ExpenseEntity(
+            id = id, userId = userId, title = title, amount = amount, category = category, date = date,
+            recurrence = recurrence, paymentMethod = paymentMethod, notes = notes, createdAt = createdAt
+        )
+        fun income(id: Long) = IncomeEntity(
+            id = id, userId = userId, title = title, amount = amount, category = category, date = date,
+            recurrence = recurrence, paymentMethod = paymentMethod, notes = notes, createdAt = createdAt
+        )
+
+        val savedId = when {
+            type == originalType && type == TransactionType.EXPENSE -> {
+                transactionDao.updateExpense(expense(originalId))
+                originalId
+            }
+            type == originalType -> {
+                transactionDao.updateIncome(income(originalId))
+                originalId
+            }
+            type == TransactionType.EXPENSE -> {
+                transactionDao.deleteIncome(originalId, userId)
+                transactionDao.insertExpense(expense(id = 0))
+            }
+            else -> {
+                transactionDao.deleteExpense(originalId, userId)
+                transactionDao.insertIncome(income(id = 0))
+            }
+        }
+
+        TransactionItem(
+            id = savedId,
             userId = userId,
             title = title,
             amount = amount,
+            type = type,
             category = category,
             date = date,
             notes = notes,
             paymentMethod = paymentMethod,
             recurrence = recurrence
         )
-        transactionDao.updateIncome(entity)
     }
 
     suspend fun updateSalaryAndPayday(userId: Long, salary: Double, payday: Int) = withContext(Dispatchers.IO) {
@@ -534,40 +547,78 @@ class ExpenseTrackerRepository(
         )
     }
 
-    suspend fun restoreUserDataFromBackup(userId: Long, backup: UserDataBackup) = withContext(Dispatchers.IO) {
-        // Simple restoration: clear existing user-associated data and insert new ones
-        // (For production apps, a more surgical approach might be needed, but this is standard for "Import")
-        
-        // Income/Expenses
-        backup.income.forEach { transactionDao.insertIncome(it.copy(id = 0, userId = userId)) }
-        backup.expenses.forEach { transactionDao.insertExpense(it.copy(id = 0, userId = userId)) }
-        
-        // Savings
-        backup.savingsTransactions.forEach { savingsDao.insertSavingsTransaction(it.copy(id = 0, userId = userId)) }
-        // Contributions reference their goal by id, so each goal's new id is carried across.
+    /**
+     * Adds a backup's records to [userId]'s data.
+     *
+     * Everything is written in one transaction, so a file that fails halfway leaves nothing behind.
+     * Records already present are skipped, which makes importing the same backup twice harmless
+     * instead of doubling every entry. Records are compared without their row id and owner, the
+     * two fields that differ between devices; everything else, creation time included, must match.
+     */
+    suspend fun restoreUserDataFromBackup(userId: Long, backup: UserDataBackup): Unit = database.withTransaction {
+        val income = transactionDao.getIncomeListForUser(userId).mapTo(HashSet()) { it.copy(id = 0, userId = 0) }
+        backup.income.forEach {
+            if (income.add(it.copy(id = 0, userId = 0))) transactionDao.insertIncome(it.copy(id = 0, userId = userId))
+        }
+        val expenses = transactionDao.getExpensesListForUser(userId).mapTo(HashSet()) { it.copy(id = 0, userId = 0) }
+        backup.expenses.forEach {
+            if (expenses.add(it.copy(id = 0, userId = 0))) transactionDao.insertExpense(it.copy(id = 0, userId = userId))
+        }
+
+        val savings = savingsDao.getSavingsTransactionsListForUser(userId).mapTo(HashSet()) { it.copy(id = 0, userId = 0) }
+        backup.savingsTransactions.forEach {
+            if (savings.add(it.copy(id = 0, userId = 0))) savingsDao.insertSavingsTransaction(it.copy(id = 0, userId = userId))
+        }
+
+        // Contributions reference their goal by id, so each goal's id here (new, or the goal it
+        // matched) is carried across.
+        val existingGoals = savingsDao.getSavingsGoalsListForUser(userId)
+            .associateBy { it.copy(id = 0, userId = 0) }
+            .mapValues { it.value.id }
+            .toMutableMap()
         val goalIdMap = mutableMapOf<Long, Long>()
         backup.savingsGoals.forEach { goal ->
-            goalIdMap[goal.id] = savingsDao.insertSavingsGoal(goal.copy(id = 0, userId = userId))
+            val key = goal.copy(id = 0, userId = 0)
+            goalIdMap[goal.id] = existingGoals.getOrPut(key) {
+                savingsDao.insertSavingsGoal(goal.copy(id = 0, userId = userId))
+            }
         }
+        val contributions = savingsDao.getGoalContributionsListForUser(userId).mapTo(HashSet()) { it.copy(id = 0, userId = 0) }
         backup.goalContributions.forEach { contribution ->
             val goalId = goalIdMap[contribution.goalId] ?: return@forEach
-            savingsDao.insertGoalContribution(contribution.copy(id = 0, userId = userId, goalId = goalId))
+            val restored = contribution.copy(id = 0, userId = userId, goalId = goalId)
+            if (contributions.add(restored.copy(userId = 0))) savingsDao.insertGoalContribution(restored)
         }
-        
-        // Money Flow
-        backup.moneyFlows.forEach { moneyFlowDao.insertMoneyFlow(it.copy(id = 0, userId = userId)) }
-        
-        // Wishlist
-        backup.wishlistItems.forEach { wishlistDao.insertWishlistItem(it.copy(id = 0, userId = userId)) }
-        
-        // Budgets
-        backup.budgets.forEach { budgetDao.insertBudget(it.copy(id = 0, userId = userId)) }
-        
-        // Custom Categories
-        backup.customCategories.forEach { categoryDao.insertCategory(it.copy(id = 0, userId = userId)) }
+
+        val flows = moneyFlowDao.getMoneyFlowsListForUser(userId).mapTo(HashSet()) { it.copy(id = 0, userId = 0) }
+        backup.moneyFlows.forEach {
+            if (flows.add(it.copy(id = 0, userId = 0))) moneyFlowDao.insertMoneyFlow(it.copy(id = 0, userId = userId))
+        }
+
+        val wishlist = wishlistDao.getWishlistListForUser(userId).mapTo(HashSet()) { it.copy(id = 0, userId = 0) }
+        backup.wishlistItems.forEach {
+            if (wishlist.add(it.copy(id = 0, userId = 0))) wishlistDao.insertWishlistItem(it.copy(id = 0, userId = userId))
+        }
+
+        // A category keeps a single envelope and there is one overall budget, so an envelope the
+        // user already has wins over the backup's copy.
+        val envelopes = budgetDao.getBudgetsListForUser(userId).mapTo(HashSet()) { it.envelopeKey() }
+        backup.budgets.forEach {
+            if (envelopes.add(it.envelopeKey())) budgetDao.insertBudget(it.copy(id = 0, userId = userId))
+        }
+
+        val categories = categoryDao.getCustomCategoriesListForUser(userId).mapTo(HashSet()) { it.nameKey() }
+        backup.customCategories.forEach {
+            if (categories.add(it.nameKey())) categoryDao.insertCategory(it.copy(id = 0, userId = userId))
+        }
     }
 
-    suspend fun deleteAllUserData(userId: Long) = withContext(Dispatchers.IO) {
+    private fun BudgetEntity.envelopeKey(): String =
+        if (scope == BudgetScope.OVERALL) BudgetScope.OVERALL else "${BudgetScope.CATEGORY}:${category.trim().lowercase()}"
+
+    private fun CategoryEntity.nameKey(): String = "${type.uppercase()}:${name.trim().lowercase()}"
+
+    suspend fun deleteAllUserData(userId: Long): Unit = database.withTransaction {
         transactionDao.deleteAllExpensesForUser(userId)
         transactionDao.deleteAllIncomeForUser(userId)
         savingsDao.deleteAllSavingsForUser(userId)

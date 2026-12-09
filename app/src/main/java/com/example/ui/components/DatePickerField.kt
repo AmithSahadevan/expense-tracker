@@ -45,7 +45,6 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 
 /** Tappable date row that opens a custom date picker matching the exact design. With [clearable], the date can be removed. */
 @Composable
@@ -101,12 +100,11 @@ fun DatePickerField(
     }
 
     if (showPicker) {
-        val reference = date ?: System.currentTimeMillis()
+        // The dialog already returns the picked day in local time, at the same time of day as the
+        // date it was opened with, so its result is used as is.
         AppDatePickerDialog(
-            initialDateMillis = reference,
-            onDateSelected = { pickedMillis ->
-                onDateChange(keepTimeOfDay(pickedMillis, reference))
-            },
+            initialDateMillis = date ?: System.currentTimeMillis(),
+            onDateSelected = onDateChange,
             onDismissRequest = { showPicker = false }
         )
     }
@@ -421,14 +419,4 @@ fun AppDatePickerDialog(
             }
         }
     }
-}
-
-private fun keepTimeOfDay(pickedUtcMidnight: Long, previous: Long): Long {
-    val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = pickedUtcMidnight }
-    return Calendar.getInstance().apply {
-        timeInMillis = previous
-        set(Calendar.YEAR, utc.get(Calendar.YEAR))
-        set(Calendar.MONTH, utc.get(Calendar.MONTH))
-        set(Calendar.DAY_OF_MONTH, utc.get(Calendar.DAY_OF_MONTH))
-    }.timeInMillis
 }

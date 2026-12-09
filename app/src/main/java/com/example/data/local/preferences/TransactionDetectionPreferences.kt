@@ -27,4 +27,8 @@ object TransactionDetectionPreferences {
     fun setActiveUserId(context: Context, userId: Long) {
         getPrefs(context).edit().putLong(KEY_ACTIVE_USER_ID, userId).apply()
     }
+
+    fun clearActiveUserId(context: Context) {
+        getPrefs(context).edit().remove(KEY_ACTIVE_USER_ID).apply()
+    }
 }
