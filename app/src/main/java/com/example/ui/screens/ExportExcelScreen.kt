@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.export.ExportMonth
@@ -66,7 +67,8 @@ fun ExportExcelScreen(
     fileNameFor: (Set<ExportMonth>) -> String,
     onBuildFile: suspend (Set<ExportMonth>) -> ByteArray?,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    dockBottomPadding: Dp = 0.dp
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -210,8 +212,7 @@ fun ExportExcelScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(32.dp))
-            Spacer(modifier = Modifier.navigationBarsPadding())
+            Spacer(modifier = Modifier.navigationBarsPadding().height(maxOf(32.dp, dockBottomPadding)))
         }
 
         GradientTopBar(

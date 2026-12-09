@@ -159,8 +159,10 @@ fun WishlistScreen(
     var editingItem by remember { mutableStateOf<WishlistItemEntity?>(null) }
     var pendingDelete by remember { mutableStateOf<WishlistItemEntity?>(null) }
 
-    LaunchedEffect(selectedItemId) {
-        onDetailViewToggle(selectedItemId != null)
+    val selectedItem = wishlistItems.find { it.id == selectedItemId }
+    val isDetailVisible = selectedItem != null
+    LaunchedEffect(isDetailVisible) {
+        onDetailViewToggle(isDetailVisible)
     }
 
     LaunchedEffect(addRequested) {
@@ -173,7 +175,6 @@ fun WishlistScreen(
     // Hoisted so the list keeps its scroll position after returning from a product's details.
     val gridState = rememberLazyStaggeredGridState()
 
-    val selectedItem = wishlistItems.find { it.id == selectedItemId }
     val canReturnToCarousel = viewMode == WishlistViewMode.GRID && affordableItems.size >= 2
     BackHandler(enabled = backEnabled && (selectedItem != null || canReturnToCarousel)) {
         if (selectedItem != null) {

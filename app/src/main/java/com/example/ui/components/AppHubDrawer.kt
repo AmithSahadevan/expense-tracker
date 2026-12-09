@@ -41,7 +41,7 @@ private val drawerDestinations = listOf(
     AppDestination.SETTINGS to "App preferences, detection & backup",
 )
 
-/** The side drawer for screens and account actions outside the dock tabs. */
+/** The side drawer for direct navigation and account actions. */
 @Composable
 fun AppHubDrawerContent(
     currentUser: UserEntity?,

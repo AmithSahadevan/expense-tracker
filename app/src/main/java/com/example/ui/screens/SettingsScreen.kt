@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -102,7 +103,8 @@ fun SettingsScreen(
     onUpdateProfile: (String, String, String?) -> Unit,
     onClearData: () -> Unit,
     onBackToHome: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    dockBottomPadding: Dp = 0.dp
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -585,7 +587,7 @@ fun SettingsScreen(
             }
         }
 
-        Spacer(modifier = Modifier.navigationBarsPadding().height(30.dp))
+        Spacer(modifier = Modifier.navigationBarsPadding().height(maxOf(30.dp, dockBottomPadding)))
     }
     GradientTopBar(
         title = "Settings & Preferences",

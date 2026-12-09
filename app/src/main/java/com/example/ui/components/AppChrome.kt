@@ -257,6 +257,7 @@ fun ProfileAvatar(
     modifier: Modifier = Modifier,
     size: Dp = 44.dp,
     onClick: (() -> Unit)? = null,
+    contentDescription: String = "Profile",
 ) {
     val avatarColor = remember(currentUser?.avatarColorHex) {
         try {
@@ -281,14 +282,14 @@ fun ProfileAvatar(
         if (currentUser?.avatarImagePath != null) {
             AsyncImage(
                 model = "file:///android_asset/${currentUser.avatarImagePath}",
-                contentDescription = "Profile",
+                contentDescription = contentDescription,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
             )
         } else {
             Icon(
                 imageVector = PhosphorIcons.Bold.User,
-                contentDescription = "Profile",
+                contentDescription = contentDescription,
                 tint = displayColor,
                 modifier = Modifier.size(size * 0.5f),
             )

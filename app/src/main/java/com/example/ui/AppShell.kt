@@ -34,6 +34,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.example.ui.components.PhosphorIcons
@@ -54,6 +56,7 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.ui.unit.Dp
+import com.example.ui.components.AppChrome
 import com.example.ui.components.AppHubDrawerContent
 import com.example.ui.components.BottomFadeScrim
 import com.example.ui.components.ProfileAvatar
@@ -63,20 +66,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -85,8 +86,9 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
@@ -94,6 +96,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.Constraints
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.BudgetCalculator
 import com.example.data.model.BudgetInput
@@ -154,11 +157,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
-private val DockDestinations = listOf(
+private val PagerDestinations = listOf(
     AppDestination.HOME,
     AppDestination.TRANSACTIONS,
-    AppDestination.BUDGETS
+    AppDestination.BUDGETS,
+    AppDestination.WISHLIST,
+    AppDestination.SAVINGS,
+    AppDestination.MONEY_FLOW,
+    AppDestination.PROFILE,
+    AppDestination.SETTINGS,
+    AppDestination.NOTIFICATIONS,
+    AppDestination.EXPORT
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -205,23 +216,14 @@ fun AppShell(
     }
 
     val pagerState = key("dock_pager") {
-        rememberPagerState { DockDestinations.size }
+        rememberPagerState { PagerDestinations.size }
     }
-    var auxiliaryDestination by rememberSaveable { mutableStateOf<AppDestination?>(null) }
-    val currentDestination = auxiliaryDestination ?: DockDestinations[pagerState.currentPage]
+    val currentDestination = PagerDestinations[pagerState.currentPage]
 
     // Handle "Navigate To" requests from within screens (e.g. "See all -> transactions")
     val navigateToDestination = { routeName: String ->
-        val dest = AppDestination.entries.find { it.route == routeName }
-        if (dest != null) {
-            val page = DockDestinations.indexOf(dest)
-            if (page >= 0) {
-                pagerState.requestScrollToPage(page)
-                auxiliaryDestination = null
-            } else {
-                auxiliaryDestination = dest
-            }
-        }
+        val page = PagerDestinations.indexOfFirst { it.route == routeName }
+        if (page >= 0) pagerState.requestScrollToPage(page)
     }
 
     val notificationActions = remember(viewModel) {
@@ -252,6 +254,8 @@ fun AppShell(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val isDrawerOpen = drawerState.isOpen || drawerState.targetValue == DrawerValue.Open
     val hasShellOverlay = isDrawerOpen || viewingTransaction != null
+    val isWishlistDetailVisible = currentDestination == AppDestination.WISHLIST && isWishlistDetailActive
+    val pageSwipeEnabled = !hasShellOverlay && !isWishlistDetailVisible
 
     // Register before the pager so a screen can handle Back within its own content first.
     BackHandler(enabled = hasShellOverlay || currentDestination != AppDestination.HOME) {
@@ -268,7 +272,9 @@ fun AppShell(
                 val horizontal = abs(available.x) > abs(available.y)
                 val atFirstPage = pagerState.currentPage == 0 &&
                         pagerState.currentPageOffsetFraction == 0f
-                return if (available.x > 0f && horizontal && atFirstPage && drawerState.isClosed) {
+                return if (source == NestedScrollSource.UserInput && available.x > 0f &&
+                    horizontal && atFirstPage && drawerState.isClosed
+                ) {
                     scope.launch { drawerState.open() }
                     available
                 } else {
@@ -374,7 +380,7 @@ fun AppShell(
                                 }
                             }
                         ) {
-                            AppDestination.entries.forEach { dest ->
+                            PagerDestinations.forEach { dest ->
                                 NavigationRailItem(
                                     selected = currentDestination == dest,
                                     onClick = { navigateToDestination(dest.route) },
@@ -396,7 +402,7 @@ fun AppShell(
                                 Box(modifier = Modifier.widthIn(max = 1100.dp)) {
                                     ScreenRouter(
                                         pagerState = pagerState,
-                                        auxiliaryDestination = auxiliaryDestination,
+                                        pageSwipeEnabled = pageSwipeEnabled,
                                         currentUser = currentUser,
                                         summary = summary,
                                         transactions = transactions,
@@ -451,6 +457,7 @@ fun AppShell(
                                         onUpdateProfile = updateProfile,
                                         onClearData = clearData,
                                         pageBackEnabled = !hasShellOverlay,
+                                        onWishlistDetailToggle = { isWishlistDetailActive = it },
                                         onOpenDrawer = { scope.launch { drawerState.open() } }
                                     )
                                 }
@@ -461,17 +468,6 @@ fun AppShell(
             } else {
                 // Mobile canonical layout: pages draw full-bleed, with the gradient top bar
                 // and the floating dock overlaid on top of them.
-                val drawerSwipeModifier = if (auxiliaryDestination == null) {
-                    Modifier.nestedScroll(openDrawerOnSwipeRight)
-                } else {
-                    Modifier
-                }
-                val showDock = currentDestination != AppDestination.SETTINGS &&
-                        currentDestination != AppDestination.PROFILE &&
-                        currentDestination != AppDestination.NOTIFICATIONS &&
-                        currentDestination != AppDestination.EXPORT &&
-                        if (currentDestination == AppDestination.WISHLIST) !isWishlistDetailActive else true
-
                 ModalNavigationDrawer(
                     drawerState = drawerState,
                     // Only Home offers the drawer, so no other page can be swiped into it.
@@ -487,11 +483,11 @@ fun AppShell(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .then(drawerSwipeModifier)
+                                .nestedScroll(openDrawerOnSwipeRight)
                         ) {
                         ScreenRouter(
                             pagerState = pagerState,
-                            auxiliaryDestination = auxiliaryDestination,
+                            pageSwipeEnabled = pageSwipeEnabled,
                             currentUser = currentUser,
                             summary = summary,
                             transactions = transactions,
@@ -546,6 +542,7 @@ fun AppShell(
                             onUpdateProfile = updateProfile,
                             onClearData = clearData,
                             pageBackEnabled = !hasShellOverlay,
+                            dockBottomPadding = AppChrome.BottomContentPadding,
                             onOpenDrawer = { scope.launch { drawerState.open() } },
                             dockAddRequest = dockAddRequest,
                             onDockAddRequestHandled = { dockAddRequest = null },
@@ -555,7 +552,7 @@ fun AppShell(
                         // Bottom chrome: a fade that darkens page content as it scrolls
                         // beneath, with the dock floating on top so it stays legible.
                         AnimatedVisibility(
-                            visible = showDock,
+                            visible = !isWishlistDetailVisible,
                             enter = slideInVertically(
                                 initialOffsetY = { fullHeight -> fullHeight },
                                 animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
@@ -574,9 +571,17 @@ fun AppShell(
                                 BottomFadeScrim()
                                 Column {
                                     FloatingDock(
+                                        pagerState = pagerState,
                                         currentDestination = currentDestination,
                                         currentUser = currentUser,
-                                        onNavigate = { dest -> navigateToDestination(dest.route) },
+                                        onNavigate = { page ->
+                                            scope.launch {
+                                                pagerState.animateScrollToPage(
+                                                    page,
+                                                    animationSpec = tween(200, easing = FastOutSlowInEasing)
+                                                )
+                                            }
+                                        },
                                         onDockAdd = {
                                             when (currentDestination) {
                                                 AppDestination.TRANSACTIONS -> {
@@ -778,7 +783,7 @@ fun AppShell(
 @Composable
 private fun ScreenRouter(
     pagerState: PagerState,
-    auxiliaryDestination: AppDestination?,
+    pageSwipeEnabled: Boolean,
     currentUser: UserEntity?,
     summary: DashboardSummaryUiState,
     transactions: List<TransactionItem>,
@@ -826,6 +831,7 @@ private fun ScreenRouter(
     onUpdateProfile: (String, String, String?, (String?) -> Unit) -> Unit,
     onClearData: () -> Unit,
     pageBackEnabled: Boolean,
+    dockBottomPadding: Dp = 0.dp,
     onOpenDrawer: () -> Unit = {},
     dockAddRequest: AppDestination? = null,
     onDockAddRequestHandled: () -> Unit = {},
@@ -874,7 +880,8 @@ private fun ScreenRouter(
                 addRequested = dockAddRequest == AppDestination.WISHLIST,
                 onAddRequestHandled = onDockAddRequestHandled,
                 onDetailViewToggle = onWishlistDetailToggle,
-                backEnabled = pageBackEnabled
+                backEnabled = pageBackEnabled &&
+                    PagerDestinations[pagerState.currentPage] == AppDestination.WISHLIST
             )
             AppDestination.SAVINGS -> SavingsScreen(
                 currentUser = currentUser,
@@ -905,13 +912,15 @@ private fun ScreenRouter(
                 center = notificationCenter,
                 actions = notificationActions,
                 onNavigateTo = onNavigateTo,
-                onBack = { onNavigateTo(AppDestination.HOME.route) }
+                onBack = { onNavigateTo(AppDestination.HOME.route) },
+                dockBottomPadding = dockBottomPadding
             )
             AppDestination.EXPORT -> ExportExcelScreen(
                 months = exportMonths,
                 fileNameFor = excelFileNameFor,
                 onBuildFile = onBuildExcel,
-                onBack = { onNavigateTo(AppDestination.HOME.route) }
+                onBack = { onNavigateTo(AppDestination.HOME.route) },
+                dockBottomPadding = dockBottomPadding
             )
             AppDestination.PROFILE -> ProfileScreen(
                 currentUser = currentUser,
@@ -931,37 +940,33 @@ private fun ScreenRouter(
                 onRemoveAccount = onRemoveAccount,
                 onUpdateProfile = { name, email, pfp -> onUpdateProfile(name, email, pfp) {} },
                 onClearData = onClearData,
-                onBackToHome = { onNavigateTo(AppDestination.HOME.route) }
+                onBackToHome = { onNavigateTo(AppDestination.HOME.route) },
+                dockBottomPadding = dockBottomPadding
             )
         }
     }
 
     val screenState = rememberSaveableStateHolder()
-    if (auxiliaryDestination == null) {
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.fillMaxSize(),
-            key = { DockDestinations[it].route }
-        ) { pageIndex ->
-            val destination = DockDestinations[pageIndex]
-            screenState.SaveableStateProvider(destination.route) { screen(destination) }
-        }
-    } else {
-        screenState.SaveableStateProvider(auxiliaryDestination.route) { screen(auxiliaryDestination) }
+    HorizontalPager(
+        state = pagerState,
+        modifier = Modifier.fillMaxSize(),
+        userScrollEnabled = pageSwipeEnabled,
+        key = { PagerDestinations[it].route }
+    ) { pageIndex ->
+        val destination = PagerDestinations[pageIndex]
+        screenState.SaveableStateProvider(destination.route) { screen(destination) }
     }
 }
 
 /**
- * The floating dock: Home, Transactions, Budgets, the page-aware add button, and the
- * profile avatar pushed to the right. It draws no bar of its own - the [BottomFadeScrim]
- * behind it supplies the darkening, so page content dissolves underneath rather than
- * being cut off by a solid edge.
+ * A sliding page strip with a fixed add button and profile avatar over the [BottomFadeScrim].
  */
 @Composable
 private fun FloatingDock(
+    pagerState: PagerState,
     currentDestination: AppDestination,
     currentUser: UserEntity?,
-    onNavigate: (AppDestination) -> Unit,
+    onNavigate: (Int) -> Unit,
     onDockAdd: () -> Unit,
     onOpenProfile: () -> Unit,
     modifier: Modifier = Modifier
@@ -971,17 +976,9 @@ private fun FloatingDock(
             .fillMaxWidth()
             .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(DockItemSpacing)
     ) {
-        DockDestinations.forEach { destination ->
-            DockCircleItem(
-                icon = destination.icon,
-                contentDescription = destination.title,
-                isSelected = currentDestination == destination,
-                onClick = { onNavigate(destination) },
-                modifier = Modifier.testTag("nav_item_${destination.route}")
-            )
-        }
+        DockPageStrip(pagerState, currentDestination, onNavigate)
         DockAddMorphButton(
             currentDestination = currentDestination,
             onClick = onDockAdd,
@@ -995,12 +992,57 @@ private fun FloatingDock(
             currentUser = currentUser,
             size = DockItemSize,
             onClick = onOpenProfile,
+            contentDescription = "Open profile",
             modifier = Modifier.testTag("dock_profile_button")
         )
     }
 }
 
+private const val DockPageCount = 3
 private val DockItemSize = 42.dp
+private val DockItemSpacing = 10.dp
+
+@Composable
+private fun DockPageStrip(
+    pagerState: PagerState,
+    currentDestination: AppDestination,
+    onNavigate: (Int) -> Unit
+) {
+    Layout(
+        modifier = Modifier
+            .width(DockItemSize * DockPageCount + DockItemSpacing * (DockPageCount - 1))
+            .height(DockItemSize)
+            .clipToBounds()
+            .selectableGroup(),
+        content = {
+            PagerDestinations.forEachIndexed { page, destination ->
+                DockCircleItem(
+                    icon = destination.icon,
+                    title = destination.title,
+                    isSelected = currentDestination == destination,
+                    onClick = { onNavigate(page) },
+                    modifier = Modifier.testTag("nav_item_${destination.route}")
+                )
+            }
+        }
+    ) { measurables, constraints ->
+        val iconSize = DockItemSize.roundToPx()
+        val stride = (DockItemSize + DockItemSpacing).toPx()
+        val icons = measurables.map { it.measure(Constraints.fixed(iconSize, iconSize)) }
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            // Read the live offset during placement so the strip moves with the pager.
+            val pagePosition = pagerState.currentPage + pagerState.currentPageOffsetFraction
+            val firstPage = (pagePosition - (DockPageCount - 1))
+                .coerceIn(0f, (PagerDestinations.size - DockPageCount).toFloat())
+            icons.forEachIndexed { index, icon ->
+                val x = ((index - firstPage) * stride).roundToInt()
+                if (x < constraints.maxWidth && x + icon.width > 0) {
+                    icon.placeRelative(x, 0)
+                }
+            }
+        }
+    }
+}
 
 // Accent of the page's own add FAB; null for pages without one (dock button shows the "O").
 private fun AppDestination.dockAddAccent(): Color? = when (this) {
@@ -1021,31 +1063,11 @@ private fun DockAddMorphButton(
 ) {
     val accent = currentDestination.dockAddAccent()
 
-    // Spin the plus a quarter turn when moving between tabs with add actions.
-    var plusTurns by remember { mutableIntStateOf(0) }
-    var previousDestination by remember { mutableStateOf(currentDestination) }
-    LaunchedEffect(currentDestination) {
-        val previousPage = DockDestinations.indexOf(previousDestination)
-        val currentPage = DockDestinations.indexOf(currentDestination)
-        if (previousPage >= 0 && currentPage >= 0 && previousPage != currentPage &&
-            accent != null &&
-            previousDestination.dockAddAccent() != null
-        ) {
-            plusTurns += if (currentPage > previousPage) 1 else -1
-        }
-        previousDestination = currentDestination
-    }
-
     // 0 = hollow "O", 1 = plus-shaped cutout
     val morph by animateFloatAsState(
         targetValue = if (accent != null) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.72f, stiffness = 240f),
         label = "dock_add_morph"
-    )
-    val rotation by animateFloatAsState(
-        targetValue = plusTurns * 90f,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = 220f),
-        label = "dock_add_rotation"
     )
     val tint by animateColorAsState(
         targetValue = accent ?: Color.White,
@@ -1080,22 +1102,20 @@ private fun DockAddMorphButton(
             .coerceIn(thickness, maxHole)
         val corner = CornerRadius(thickness / 2f)
 
-        rotate(rotation) {
-            drawRoundRect(
-                color = Color.Black,
-                topLeft = Offset(center.x - length / 2f, center.y - thickness / 2f),
-                size = Size(length, thickness),
-                cornerRadius = corner,
-                blendMode = BlendMode.Clear
-            )
-            drawRoundRect(
-                color = Color.Black,
-                topLeft = Offset(center.x - thickness / 2f, center.y - length / 2f),
-                size = Size(thickness, length),
-                cornerRadius = corner,
-                blendMode = BlendMode.Clear
-            )
-        }
+        drawRoundRect(
+            color = Color.Black,
+            topLeft = Offset(center.x - length / 2f, center.y - thickness / 2f),
+            size = Size(length, thickness),
+            cornerRadius = corner,
+            blendMode = BlendMode.Clear
+        )
+        drawRoundRect(
+            color = Color.Black,
+            topLeft = Offset(center.x - thickness / 2f, center.y - length / 2f),
+            size = Size(thickness, length),
+            cornerRadius = corner,
+            blendMode = BlendMode.Clear
+        )
     }
 }
 
@@ -1106,7 +1126,7 @@ private fun DockAddMorphButton(
 @Composable
 private fun DockCircleItem(
     icon: ImageVector,
-    contentDescription: String,
+    title: String,
     isSelected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -1149,12 +1169,13 @@ private fun DockCircleItem(
             .clip(CircleShape)
             .background(containerColor)
             .border(width = 1.5.dp, color = Color.White.copy(alpha = borderAlpha), shape = CircleShape)
-            .clickable(onClick = onClick),
+            .selectable(selected = isSelected, role = Role.Tab, onClick = onClick)
+            .semantics { contentDescription = title },
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = contentDescription,
+            contentDescription = null,
             tint = iconTint,
             modifier = Modifier
                 .size(18.dp)

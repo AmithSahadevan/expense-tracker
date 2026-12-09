@@ -62,6 +62,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.NotificationCategory
@@ -105,7 +106,8 @@ fun NotificationsScreen(
     actions: NotificationActions,
     onNavigateTo: (String) -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    dockBottomPadding: Dp = 0.dp
 ) {
     var filter by remember { mutableStateOf<NotificationFilter>(NotificationFilter.All) }
     var showSettings by remember { mutableStateOf(false) }
@@ -149,7 +151,8 @@ fun NotificationsScreen(
                 start = 20.dp,
                 end = 20.dp,
                 top = AppChrome.topContentPadding,
-                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 32.dp
+                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
+                    maxOf(32.dp, dockBottomPadding)
             ),
         ) {
             item(key = "filters") {
@@ -275,7 +278,12 @@ fun NotificationsScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(16.dp)
+                .padding(
+                    start = 16.dp,
+                    top = 16.dp,
+                    end = 16.dp,
+                    bottom = if (dockBottomPadding > 0.dp) AppChrome.BottomScrimHeight else 16.dp
+                )
         )
     }
 
