@@ -72,6 +72,7 @@ fun ExportExcelScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
 
     val years = remember(months) { months.map { it.year }.distinct().sortedDescending() }
     val thisYear = remember { Calendar.getInstance().get(Calendar.YEAR) }
@@ -114,7 +115,7 @@ fun ExportExcelScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(horizontal = 20.dp)
                 .testTag("export_excel_screen")
         ) {
@@ -217,6 +218,8 @@ fun ExportExcelScreen(
 
         GradientTopBar(
             title = "Export as Excel",
+            titleScrollOffset = { scrollState.value },
+            keepControlsVisible = true,
             navigationIcon = {
                 IconButton(
                     onClick = onBack,

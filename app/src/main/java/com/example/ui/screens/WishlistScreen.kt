@@ -291,7 +291,8 @@ private fun WishlistBrowse(
     onAddClick: () -> Unit
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var headerHeight by remember { mutableStateOf(0.dp) }
+    var searchHeight by remember { mutableStateOf(0.dp) }
+    val compactTopPadding = AppChrome.contentTopPadding(AppChrome.statusBarHeight + searchHeight)
     
     val filteredItems = remember(items, filter, adultMoneyBalance, searchQuery) {
         val baseFiltered = WishlistBrowser.apply(items, filter, adultMoneyBalance)
@@ -346,7 +347,7 @@ private fun WishlistBrowse(
                             visibleItems = filteredItems,
                             gridState = gridState,
                             onOpenItem = onOpenItem,
-                            topContentPadding = AppChrome.contentTopPadding(headerHeight),
+                            topContentPadding = compactTopPadding,
                             filter = filter
                         )
                     } else {
@@ -365,7 +366,18 @@ private fun WishlistBrowse(
         }
         GradientTopBar(
             title = "Wishlist",
-            onSolidHeightChanged = { headerHeight = it },
+            onContentHeightChanged = { searchHeight = it },
+            titleScrollOffset = if (viewMode == WishlistViewMode.GRID && items.isNotEmpty()) {
+                { titleHeight ->
+                    if (gridState.firstVisibleItemIndex == 0) {
+                        gridState.firstVisibleItemScrollOffset
+                    } else {
+                        titleHeight
+                    }
+                }
+            } else {
+                null
+            },
             content = if (viewMode == WishlistViewMode.GRID) {
                 {
                     Box(
@@ -418,6 +430,7 @@ private fun WishlistGridView(
     topContentPadding: Dp,
     filter: WishlistFilter
 ) {
+    val itemSpacing = 16.dp
     Column(modifier = Modifier.fillMaxSize()) {
         LazyVerticalStaggeredGrid(
             columns = StaggeredGridCells.Adaptive(minSize = 160.dp),
@@ -425,13 +438,17 @@ private fun WishlistGridView(
             contentPadding = PaddingValues(
                 start = 12.dp,
                 end = 12.dp,
-                top = topContentPadding + 8.dp,
+                // The title spacer already adds one grid gap before the first card.
+                top = topContentPadding + 8.dp - itemSpacing,
                 bottom = 160.dp
             ),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalItemSpacing = 16.dp,
+            verticalItemSpacing = itemSpacing,
             modifier = Modifier.fillMaxSize()
         ) {
+            fullWidthItem("wishlist_title_space") {
+                Spacer(modifier = Modifier.height(AppChrome.TitleRowHeight))
+            }
             if (visibleItems.isEmpty()) {
                 fullWidthItem("filter_empty") {
                     Text(

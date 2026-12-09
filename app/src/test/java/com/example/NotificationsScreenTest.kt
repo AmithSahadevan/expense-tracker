@@ -3,6 +3,7 @@ package com.example
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -10,6 +11,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import com.example.data.model.AppNotification
 import com.example.data.model.NotificationCategory
 import com.example.data.model.NotificationCenterUiState
@@ -19,6 +23,7 @@ import com.example.data.model.NotificationSeverity
 import com.example.ui.screens.NotificationActions
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.theme.MyApplicationTheme
+import java.util.Calendar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -33,7 +38,10 @@ class NotificationsScreenTest {
 
     @get:Rule val composeTestRule = createComposeRule()
 
-    private val now = System.currentTimeMillis()
+    private val now = Calendar.getInstance().apply {
+        set(2026, Calendar.JANUARY, 15, 12, 0, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
 
     private val overBudget = AppNotification(
         id = "budget_over:1:0",
@@ -169,6 +177,37 @@ class NotificationsScreenTest {
     fun markAllReadIsDisabledWhenEverythingIsRead() {
         show(center(NotificationEntry(overBudget, isRead = true)))
         composeTestRule.onNodeWithTag("notifications_mark_all_read").assertIsNotEnabled()
+    }
+
+    @Test
+    fun scrollingHidesTheTitleAndKeepsHeaderActionsReachable() {
+        val entries = List(45) { index ->
+            NotificationEntry(overBudget.copy(id = "budget_$index"), isRead = false)
+        }
+        show(center(*entries.toTypedArray()))
+
+        val page = composeTestRule.onNodeWithTag("notifications_screen")
+        val title = composeTestRule.onNodeWithText("Notifications").assertIsDisplayed()
+        val header = composeTestRule.onNodeWithTag("gradient_top_bar")
+        val fullHeight = header.fetchSemanticsNode().boundsInRoot.height
+
+        page.performTouchInput {
+            swipeUp(startY = height * 0.6f, endY = height * 0.4f, durationMillis = 400)
+        }
+
+        title.assertIsNotDisplayed()
+        assertTrue(header.fetchSemanticsNode().boundsInRoot.height < fullHeight)
+        composeTestRule.onNodeWithTag("notifications_back_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("notifications_menu_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("notifications_mark_all_read").assertIsDisplayed().performClick()
+        assertEquals(1, markedAll)
+
+        page.performTouchInput {
+            swipeDown(startY = height * 0.25f, endY = height * 0.85f, durationMillis = 450)
+        }
+
+        title.assertIsDisplayed()
+        assertEquals(fullHeight, header.fetchSemanticsNode().boundsInRoot.height, 0f)
     }
 
     @Test

@@ -77,7 +77,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -86,6 +86,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
@@ -97,6 +98,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.BudgetCalculator
 import com.example.data.model.BudgetInput
@@ -158,6 +160,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 private val PagerDestinations = listOf(
     AppDestination.HOME,
@@ -1001,6 +1004,7 @@ private fun FloatingDock(
 private const val DockPageCount = 3
 private val DockItemSize = 42.dp
 private val DockItemSpacing = 10.dp
+private val DockEdgeFadeWidth = 56.dp
 
 @Composable
 private fun DockPageStrip(
@@ -1012,7 +1016,24 @@ private fun DockPageStrip(
         modifier = Modifier
             .width(DockItemSize * DockPageCount + DockItemSpacing * (DockPageCount - 1))
             .height(DockItemSize)
-            .clipToBounds()
+            .graphicsLayer {
+                clip = true
+                compositingStrategy = CompositingStrategy.Offscreen
+            }
+            .drawWithContent {
+                drawContent()
+
+                // Soften only the tabs crossing an edge, using the same positions as placement.
+                val firstPage = pagerState.firstDockPage()
+                val leadingPage = firstPage.toInt()
+                val iconWidth = DockItemSize.roundToPx().toFloat()
+                val stride = (DockItemSize + DockItemSpacing).toPx()
+                val leadingWidth = iconWidth + dockItemX(leadingPage, firstPage, stride)
+                val trailingWidth = size.width - dockItemX(leadingPage + DockPageCount, firstPage, stride)
+                val startsOnLeft = layoutDirection == LayoutDirection.Ltr
+                drawDockEdgeFade(leadingWidth, iconWidth, onLeft = startsOnLeft)
+                drawDockEdgeFade(trailingWidth, iconWidth, onLeft = !startsOnLeft)
+            }
             .selectableGroup(),
         content = {
             PagerDestinations.forEachIndexed { page, destination ->
@@ -1031,17 +1052,42 @@ private fun DockPageStrip(
         val icons = measurables.map { it.measure(Constraints.fixed(iconSize, iconSize)) }
         layout(constraints.maxWidth, constraints.maxHeight) {
             // Read the live offset during placement so the strip moves with the pager.
-            val pagePosition = pagerState.currentPage + pagerState.currentPageOffsetFraction
-            val firstPage = (pagePosition - (DockPageCount - 1))
-                .coerceIn(0f, (PagerDestinations.size - DockPageCount).toFloat())
+            val firstPage = pagerState.firstDockPage()
             icons.forEachIndexed { index, icon ->
-                val x = ((index - firstPage) * stride).roundToInt()
+                val x = dockItemX(index, firstPage, stride)
                 if (x < constraints.maxWidth && x + icon.width > 0) {
                     icon.placeRelative(x, 0)
                 }
             }
         }
     }
+}
+
+private fun PagerState.firstDockPage(): Float =
+    (currentPage + currentPageOffsetFraction - (DockPageCount - 1))
+        .coerceIn(0f, (PagerDestinations.size - DockPageCount).toFloat())
+
+private fun dockItemX(page: Int, firstPage: Float, stride: Float): Int =
+    ((page - firstPage) * stride).roundToInt()
+
+private fun DrawScope.drawDockEdgeFade(visibleWidth: Float, iconWidth: Float, onLeft: Boolean) {
+    if (visibleWidth <= 0f || visibleWidth >= iconWidth) return
+
+    val visibleFraction = visibleWidth / iconWidth
+    val opacity = visibleFraction * visibleFraction * (3f - 2f * visibleFraction)
+    // Let the gradient extend beyond the visible fragment so slivers stay faint.
+    val fadeWidth = DockEdgeFadeWidth.toPx() * sqrt(1f - visibleFraction)
+    val edge = if (onLeft) 0f else size.width
+    drawRect(
+        brush = Brush.horizontalGradient(
+            colors = listOf(Color.Transparent, Color.Black.copy(alpha = opacity)),
+            startX = edge,
+            endX = if (onLeft) edge + fadeWidth else edge - fadeWidth
+        ),
+        topLeft = Offset(if (onLeft) 0f else size.width - visibleWidth, 0f),
+        size = Size(visibleWidth, size.height),
+        blendMode = BlendMode.DstIn
+    )
 }
 
 // Accent of the page's own add FAB; null for pages without one (dock button shows the "O").

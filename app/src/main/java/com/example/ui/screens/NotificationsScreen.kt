@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -75,6 +76,8 @@ import com.example.ui.components.AppChrome
 import com.example.ui.components.ChoicePill
 import com.example.ui.components.FunkyEmptyState
 import com.example.ui.components.GradientTopBar
+import com.example.ui.components.scrollableTitleSpace
+import com.example.ui.components.titleScrollOffset
 import com.example.ui.components.PhosphorIcons
 import com.example.ui.theme.MintGreen
 import com.example.ui.theme.PunchyCoral
@@ -114,6 +117,7 @@ fun NotificationsScreen(
     var showMenu by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
 
     val now = if (center.now > 0L) center.now else System.currentTimeMillis()
     val allMuted = center.mutedCategories.size == NotificationCategory.entries.size
@@ -144,17 +148,19 @@ fun NotificationsScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("notifications_screen"),
             contentPadding = PaddingValues(
                 start = 20.dp,
                 end = 20.dp,
-                top = AppChrome.topContentPadding,
+                top = AppChrome.scrollableTitleTopPadding,
                 bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
                     maxOf(32.dp, dockBottomPadding)
             ),
         ) {
+            scrollableTitleSpace()
             item(key = "filters") {
                 FilterRow(
                     center = center,
@@ -193,6 +199,8 @@ fun NotificationsScreen(
 
         GradientTopBar(
             title = "Notifications",
+            titleScrollOffset = listState::titleScrollOffset,
+            keepControlsVisible = true,
             navigationIcon = {
                 IconButton(
                     onClick = onBack,

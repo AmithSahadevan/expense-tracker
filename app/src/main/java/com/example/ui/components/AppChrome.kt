@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -25,9 +28,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -37,6 +43,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.local.entities.UserEntity
+import kotlin.math.roundToInt
+
+private val CompactControlsHeight = 48.dp
 
 /**
  * Shared app chrome: the gradient top bar and the bottom fade that every page draws over
@@ -68,13 +77,18 @@ object AppChrome {
     /** Bottom padding a page's scroll container needs to clear the dock. */
     val BottomContentPadding: Dp = 122.dp
 
+    val statusBarHeight: Dp
+        @Composable get() = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+
+    /** Top padding for a list that includes the title space as a scrollable item. */
+    val scrollableTitleTopPadding: Dp
+        @Composable get() = contentTopPadding(statusBarHeight)
+
     /**
      * Top padding for a title-only page, whose header height is known without measuring.
      */
     val topContentPadding: Dp
-        @Composable get() = contentTopPadding(
-            WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + TitleRowHeight
-        )
+        @Composable get() = scrollableTitleTopPadding + TitleRowHeight
 
     /**
      * Where a page's content starts, given the height of its header - the title row alone,
@@ -134,15 +148,22 @@ object AppChrome {
     }
 }
 
+internal fun LazyListScope.scrollableTitleSpace(key: String = "app_chrome_title_space") {
+    item(key = key) { Spacer(modifier = Modifier.height(AppChrome.TitleRowHeight)) }
+}
+
+internal fun LazyListState.titleScrollOffset(titleHeightPx: Int): Int =
+    if (firstVisibleItemIndex == 0) firstVisibleItemScrollOffset else titleHeightPx
+
 /**
  * The gradient title bar shared by every page. Draw it as the last child of a [Box] so it
  * overlays the page's scrolling content.
  *
  * The header itself - status bar, title, and any [content] such as a search row - stays
  * solid so text never sits on moving pixels. Below it a [AppChrome.TopFadeHeight] gradient
- * dissolves into the page. Pages with extra chrome read the solid height back through
- * [onSolidHeightChanged] and use it as their scroll container's top padding, so content
- * scrolls up under the fade rather than stopping at a visible edge.
+ * dissolves into the page. Search pages measure their pinned row with [onContentHeightChanged]
+ * and drive [titleScrollOffset] from a title-height spacer in the scrollable content.
+ * [keepControlsVisible] retains navigation and action buttons in a compact row as the title hides.
  *
  * A page whose content never scrolls passes `showFade = false`: with nothing moving
  * beneath it the gradient has nothing to dissolve into, and reads as a stray band.
@@ -155,10 +176,40 @@ fun GradientTopBar(
     actions: @Composable RowScope.() -> Unit = {},
     centerTitle: Boolean = false,
     showFade: Boolean = true,
-    onSolidHeightChanged: ((Dp) -> Unit)? = null,
+    onContentHeightChanged: ((Dp) -> Unit)? = null,
+    titleScrollOffset: ((titleHeightPx: Int) -> Int)? = null,
+    keepControlsVisible: Boolean = false,
     content: @Composable (ColumnScope.() -> Unit)? = null,
 ) {
     val density = LocalDensity.current
+    val titleLayout = if (titleScrollOffset == null) Modifier else Modifier
+        .clipToBounds()
+        .layout { measurable, constraints ->
+            val row = measurable.measure(constraints)
+            val offset = titleScrollOffset(row.height).coerceIn(0, row.height)
+            val visibleHeight = if (keepControlsVisible && row.height > 0) {
+                val compactHeight = minOf(row.height, CompactControlsHeight.roundToPx())
+                val collapseFraction = offset.toFloat() / row.height
+                row.height - ((row.height - compactHeight) * collapseFraction).roundToInt()
+            } else {
+                row.height - offset
+            }
+
+            layout(row.width, visibleHeight) {
+                if (keepControlsVisible) {
+                    row.placeRelative(0, (visibleHeight - row.height) / 2)
+                } else {
+                    placeFadingTitle(row, offset, row.height)
+                }
+            }
+        }
+    val titleMotion = if (!keepControlsVisible || titleScrollOffset == null) Modifier else
+        Modifier.layout { measurable, constraints ->
+            val text = measurable.measure(constraints)
+            val rowHeight = AppChrome.TitleRowHeight.roundToPx()
+            val offset = titleScrollOffset(rowHeight).coerceIn(0, rowHeight)
+            layout(text.width, text.height) { placeFadingTitle(text, offset, rowHeight) }
+        }
 
     Column(
         modifier = modifier
@@ -169,17 +220,12 @@ fun GradientTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(AppChrome.topHeaderBrush())
-                // Must sit *above* statusBarsPadding in the chain: a size callback placed
-                // below it reports the padded-in content size, under-reporting the header
-                // by the whole status bar height.
-                .onSizeChanged { size ->
-                    onSolidHeightChanged?.invoke(with(density) { size.height.toDp() })
-                }
                 .statusBarsPadding(),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(titleLayout)
                     .height(AppChrome.TitleRowHeight)
                     .padding(horizontal = 20.dp),
                 contentAlignment = Alignment.CenterStart,
@@ -194,15 +240,22 @@ fun GradientTopBar(
                     if (centerTitle) {
                         Box(modifier = Modifier.weight(1f))
                     } else {
-                        TopBarTitle(title = title, modifier = Modifier.weight(1f))
+                        TopBarTitle(title = title, modifier = Modifier.weight(1f).then(titleMotion))
                     }
                     actions()
                 }
                 if (centerTitle) {
-                    TopBarTitle(title = title, modifier = Modifier.align(Alignment.Center))
+                    TopBarTitle(title = title, modifier = Modifier.align(Alignment.Center).then(titleMotion))
                 }
             }
-            content?.invoke(this)
+            if (content != null) {
+                Column(
+                    modifier = Modifier.onSizeChanged { size ->
+                        onContentHeightChanged?.invoke(with(density) { size.height.toDp() })
+                    },
+                    content = content,
+                )
+            }
         }
 
         if (showFade) {
@@ -212,6 +265,17 @@ fun GradientTopBar(
                     .height(AppChrome.TopFadeHeight)
                     .background(AppChrome.topFadeBrush()),
             )
+        }
+    }
+}
+
+private fun Placeable.PlacementScope.placeFadingTitle(title: Placeable, offset: Int, rowHeight: Int) {
+    if (offset == 0) {
+        title.placeRelative(0, 0)
+    } else if (offset < rowHeight) {
+        title.placeRelativeWithLayer(0, -offset / 2) {
+            val visibleFraction = 1f - offset.toFloat() / rowHeight
+            alpha = visibleFraction * visibleFraction
         }
     }
 }

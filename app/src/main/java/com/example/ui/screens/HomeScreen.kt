@@ -56,12 +56,13 @@ fun HomeScreen(
 ) {
     val currency = currentUser?.currencySymbol ?: "₹"
     val hasTransactions = summary.recentTransactions.isNotEmpty() || summary.totalIncome > 0 || summary.totalExpense > 0
+    val scrollState = rememberScrollState()
 
     Box(modifier = modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .testTag("home_screen_content")
     ) {
         Spacer(modifier = Modifier.height(AppChrome.topContentPadding))
@@ -142,8 +143,10 @@ fun HomeScreen(
 
     GradientTopBar(
         title = "Kyash",
+        titleScrollOffset = { scrollState.value },
+        keepControlsVisible = true,
         centerTitle = true,
-        showFade = false,
+        showFade = scrollState.canScrollForward || scrollState.canScrollBackward,
         navigationIcon = {
             IconButton(
                 onClick = onOpenDrawer,

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +39,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.example.ui.components.AppChrome
 import com.example.ui.components.GradientTopBar
+import com.example.ui.components.scrollableTitleSpace
+import com.example.ui.components.titleScrollOffset
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -138,6 +141,8 @@ fun SavingsScreen(
     var contributingTo by remember { mutableStateOf<Long?>(null) }
     var pendingGoalDelete by remember { mutableStateOf<SavingsGoalEntity?>(null) }
     val dateFormat = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
+    val listState = rememberLazyListState()
+    val itemSpacing = 12.dp
 
     val monthly = remember(savingsTransactions) { SavingsCalculator.monthlyContributions(savingsTransactions) }
     val filteredHistory = historyFilter.savingsType?.let { type ->
@@ -150,17 +155,19 @@ fun SavingsScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
     LazyColumn(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        state = listState,
+        verticalArrangement = Arrangement.spacedBy(itemSpacing),
         contentPadding = PaddingValues(
             start = 20.dp,
             end = 20.dp,
-            top = AppChrome.topContentPadding,
+            top = AppChrome.scrollableTitleTopPadding - itemSpacing,
             bottom = AppChrome.BottomContentPadding
         ),
         modifier = Modifier
             .fillMaxSize()
             .testTag("savings_screen")
     ) {
+        scrollableTitleSpace()
         item {
             TotalSavingsCard(
                 adultMoney = adultMoneyBalance,
@@ -277,6 +284,7 @@ fun SavingsScreen(
     }
     GradientTopBar(
         title = "Savings",
+        titleScrollOffset = listState::titleScrollOffset,
         modifier = Modifier.align(Alignment.TopCenter)
     )
     }

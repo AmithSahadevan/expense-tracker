@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.example.ui.components.PhosphorIcons
@@ -33,6 +34,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import com.example.ui.components.AppChrome
 import com.example.ui.components.GradientTopBar
+import com.example.ui.components.scrollableTitleSpace
+import com.example.ui.components.titleScrollOffset
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -89,6 +92,8 @@ fun MoneyFlowScreen(
     var showForm by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<MoneyFlowEntity?>(null) }
     var pendingDelete by remember { mutableStateOf<MoneyFlowEntity?>(null) }
+    val listState = rememberLazyListState()
+    val itemSpacing = 10.dp
 
     LaunchedEffect(addRequested) {
         if (addRequested) {
@@ -113,15 +118,17 @@ fun MoneyFlowScreen(
     ) { _ ->
         Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            state = listState,
+            verticalArrangement = Arrangement.spacedBy(itemSpacing),
             contentPadding = PaddingValues(
                 start = 20.dp,
                 end = 20.dp,
-                top = AppChrome.topContentPadding,
+                top = AppChrome.scrollableTitleTopPadding - itemSpacing,
                 bottom = AppChrome.BottomContentPadding
             ),
             modifier = Modifier.fillMaxSize()
         ) {
+            scrollableTitleSpace()
             item(key = "totals") {
                 MoneyFlowTotals(summary = summary, currency = currency)
             }
@@ -199,6 +206,7 @@ fun MoneyFlowScreen(
         }
         GradientTopBar(
             title = "Money Flow",
+            titleScrollOffset = listState::titleScrollOffset,
             modifier = Modifier.align(Alignment.TopCenter)
         )
         }

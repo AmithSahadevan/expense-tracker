@@ -81,6 +81,7 @@ fun ProfileScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val scrollState = rememberScrollState()
     val currency = currentUser?.currencySymbol ?: "₹"
     val onSurface = MaterialTheme.colorScheme.onSurface
     val userColor = remember(currentUser?.avatarColorHex, onSurface) {
@@ -104,7 +105,7 @@ fun ProfileScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(horizontal = 20.dp)
                 .testTag("profile_screen")
         ) {
@@ -276,6 +277,8 @@ fun ProfileScreen(
 
         GradientTopBar(
             title = "Profile",
+            titleScrollOffset = { scrollState.value },
+            keepControlsVisible = onBackToHome != null,
             navigationIcon = if (onBackToHome != null) {
                 {
                     IconButton(

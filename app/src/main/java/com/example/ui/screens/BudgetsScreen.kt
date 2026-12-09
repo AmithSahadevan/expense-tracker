@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import com.example.ui.components.PhosphorIcons
@@ -24,6 +25,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import com.example.ui.components.AppChrome
 import com.example.ui.components.GradientTopBar
+import com.example.ui.components.scrollableTitleSpace
+import com.example.ui.components.titleScrollOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -69,6 +72,9 @@ fun BudgetsScreen(
     val currency = currentUser?.currencySymbol ?: "₹"
     var formRequest by remember { mutableStateOf<BudgetFormRequest?>(null) }
     var pendingDelete by remember { mutableStateOf<BudgetEntity?>(null) }
+    val emptyScrollState = rememberScrollState()
+    val listState = rememberLazyListState()
+    val itemSpacing = 12.dp
 
     LaunchedEffect(addRequested) {
         if (addRequested) {
@@ -88,7 +94,7 @@ fun BudgetsScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(emptyScrollState)
                         .padding(horizontal = 20.dp)
                         .padding(top = AppChrome.topContentPadding + 12.dp, bottom = 140.dp),
                     contentAlignment = Alignment.TopCenter
@@ -105,15 +111,17 @@ fun BudgetsScreen(
                 }
             } else {
                 LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    state = listState,
+                    verticalArrangement = Arrangement.spacedBy(itemSpacing),
                     contentPadding = PaddingValues(
                         start = 20.dp,
                         end = 20.dp,
-                        top = AppChrome.topContentPadding,
+                        top = AppChrome.scrollableTitleTopPadding - itemSpacing,
                         bottom = 40.dp
                     ),
                     modifier = Modifier.fillMaxSize()
                 ) {
+                    scrollableTitleSpace()
                     if (summary.alertCount > 0) {
                         item(key = "alerts") {
                             BudgetAlertBanner(summary = summary, currency = currency)
@@ -175,6 +183,11 @@ fun BudgetsScreen(
 
         GradientTopBar(
             title = "Budgets",
+            titleScrollOffset = if (budgets.isEmpty()) {
+                { emptyScrollState.value }
+            } else {
+                listState::titleScrollOffset
+            },
             modifier = Modifier.align(Alignment.TopCenter)
         )
         }

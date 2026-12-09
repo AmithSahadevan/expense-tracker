@@ -108,6 +108,7 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
     val onSurface = MaterialTheme.colorScheme.onSurface
     val userColor = remember(currentUser?.avatarColorHex, onSurface) {
         val hex = currentUser?.avatarColorHex ?: "#0C0F14"
@@ -222,7 +223,7 @@ fun SettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = 20.dp)
             .testTag("settings_screen")
     ) {
@@ -591,6 +592,8 @@ fun SettingsScreen(
     }
     GradientTopBar(
         title = "Settings & Preferences",
+        titleScrollOffset = { scrollState.value },
+        keepControlsVisible = onBackToHome != null,
         navigationIcon = if (onBackToHome != null) {
             {
                 IconButton(

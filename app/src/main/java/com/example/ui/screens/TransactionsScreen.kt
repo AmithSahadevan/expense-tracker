@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +40,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import com.example.ui.components.AppChrome
 import com.example.ui.components.GradientTopBar
+import com.example.ui.components.scrollableTitleSpace
+import com.example.ui.components.titleScrollOffset
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -115,7 +118,9 @@ fun TransactionsScreen(
 
     val headerDateFormat = remember { SimpleDateFormat("d MMM EEEE", Locale.getDefault()) }
 
-    var headerHeight by remember { mutableStateOf(0.dp) }
+    val listState = rememberLazyListState()
+    var searchHeight by remember { mutableStateOf(0.dp) }
+    val compactTopPadding = AppChrome.contentTopPadding(AppChrome.statusBarHeight + searchHeight)
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -134,7 +139,7 @@ fun TransactionsScreen(
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
                         .padding(
-                            top = AppChrome.contentTopPadding(headerHeight) + 12.dp,
+                            top = compactTopPadding + AppChrome.TitleRowHeight + 12.dp,
                             bottom = 140.dp
                         ),
                     contentAlignment = Alignment.TopCenter
@@ -154,12 +159,14 @@ fun TransactionsScreen(
                 }
             } else {
                 LazyColumn(
+                    state = listState,
                     contentPadding = PaddingValues(
-                        top = AppChrome.contentTopPadding(headerHeight),
+                        top = compactTopPadding,
                         bottom = AppChrome.BottomContentPadding
                     ),
                     modifier = Modifier.fillMaxSize()
                 ) {
+                    scrollableTitleSpace(key = "transactions_title_space")
                     groupedTransactions.forEach { (dayStart, items) ->
                         // Date Header with Summary
                         stickyHeader {
@@ -188,7 +195,12 @@ fun TransactionsScreen(
 
         GradientTopBar(
             title = "Transactions",
-            onSolidHeightChanged = { headerHeight = it },
+            onContentHeightChanged = { searchHeight = it },
+            titleScrollOffset = if (filteredList.isNotEmpty()) {
+                listState::titleScrollOffset
+            } else {
+                null
+            },
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
             Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
