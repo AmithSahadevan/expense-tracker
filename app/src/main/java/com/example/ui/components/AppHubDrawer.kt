@@ -34,18 +34,12 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.entities.UserEntity
 import com.example.ui.navigation.AppDestination
 
-internal fun AppDestination.drawerSubtitle(): String = when (this) {
-    AppDestination.HOME -> "Balance, recent activity & insights"
-    AppDestination.TRANSACTIONS -> "Your full income & expense ledger"
-    AppDestination.WISHLIST -> "Things you're saving up to buy"
-    AppDestination.SAVINGS -> "Adult Money & protected Emergency Fund"
-    AppDestination.MONEY_FLOW -> "Track debts, IOUs & shared expenses"
-    AppDestination.BUDGETS -> "Manage spending caps & allocations"
-    AppDestination.NOTIFICATIONS -> "Budget alerts, dues & money activity"
-    AppDestination.PROFILE -> "Your profile, account & spending stats"
-    AppDestination.SETTINGS -> "App preferences, detection & backup"
-    AppDestination.EXPORT -> "Save your money records as a spreadsheet"
-}
+private val drawerDestinations = listOf(
+    AppDestination.MONEY_FLOW to "Track debts, IOUs & shared expenses",
+    AppDestination.WISHLIST to "Things you're saving up to buy",
+    AppDestination.SAVINGS to "Adult Money & protected Emergency Fund",
+    AppDestination.SETTINGS to "App preferences, detection & backup",
+)
 
 /**
  * The app hub, presented as a side drawer. This replaces the old bottom-sheet "More" hub
@@ -59,8 +53,6 @@ fun AppHubDrawerContent(
     onNavigate: (AppDestination) -> Unit,
     onSwitchProfile: () -> Unit,
     modifier: Modifier = Modifier,
-    unreadNotifications: Int = 0,
-    onExportExcel: () -> Unit = {},
 ) {
     Column(
         modifier = modifier
@@ -110,14 +102,13 @@ fun AppHubDrawerContent(
                 .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            AppDestination.entries.filter { it != AppDestination.EXPORT }.forEach { destination ->
+            drawerDestinations.forEach { (destination, subtitle) ->
                 DrawerItem(
                     icon = destination.icon,
                     label = destination.title,
-                    subtitle = destination.drawerSubtitle(),
+                    subtitle = subtitle,
                     isSelected = destination == currentDestination,
                     onClick = { onNavigate(destination) },
-                    badge = if (destination == AppDestination.NOTIFICATIONS) unreadNotifications else 0,
                     modifier = Modifier.testTag("drawer_item_${destination.route}"),
                 )
             }
@@ -141,9 +132,9 @@ fun AppHubDrawerContent(
             DrawerItem(
                 icon = AppDestination.EXPORT.icon,
                 label = AppDestination.EXPORT.title,
-                subtitle = AppDestination.EXPORT.drawerSubtitle(),
+                subtitle = "Save your money records as a spreadsheet",
                 isSelected = currentDestination == AppDestination.EXPORT,
-                onClick = onExportExcel,
+                onClick = { onNavigate(AppDestination.EXPORT) },
                 modifier = Modifier.testTag("drawer_item_export_excel"),
             )
         }
@@ -160,7 +151,6 @@ private fun DrawerItem(
     isSelected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    badge: Int = 0,
 ) {
     val pill = if (isSelected) {
         MaterialTheme.colorScheme.onBackground.copy(alpha = 0.10f)
@@ -185,7 +175,10 @@ private fun DrawerItem(
             tint = ink,
             modifier = Modifier.size(22.dp),
         )
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyLarge.copy(
@@ -197,13 +190,9 @@ private fun DrawerItem(
             )
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
             )
-        }
-        if (badge > 0) {
-            CountBadge(count = badge, modifier = Modifier.testTag("drawer_notification_badge"))
         }
         if (isSelected) {
             Box(

@@ -296,7 +296,6 @@ fun AppShell(
                 currentUser = currentUser,
                 currentDestination = currentDestination,
                 accountCount = allUsers.size,
-                unreadNotifications = notificationCenter.unreadCount,
                 onNavigate = { dest ->
                     scope.launch { drawerState.close() }
                     navigateToDestination(dest.route)
@@ -304,10 +303,6 @@ fun AppShell(
                 onSwitchProfile = {
                     scope.launch { drawerState.close() }
                     showAuthModal = true
-                },
-                onExportExcel = {
-                    scope.launch { drawerState.close() }
-                    navigateToDestination(AppDestination.EXPORT.route)
                 }
             )
         }
