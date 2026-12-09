@@ -337,7 +337,7 @@ fun TransactionDetailScreen(
                         Icon(
                             imageVector = PhosphorIcons.Bold.Paperclip,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -688,7 +688,7 @@ private fun AttachmentViewerDialog(
                         Text(
                             text = "${safeIndex + 1} of ${attachments.size}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.Bold
                         )
                         Text(

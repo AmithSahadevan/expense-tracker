@@ -211,12 +211,7 @@ fun AppShell(
     }
 
     val pagerState = rememberPagerState(initialPage = 0) { pagerDestinations.size }
-    var currentDestination by remember { mutableStateOf(AppDestination.HOME) }
-
-    // Sync Pager -> currentDestination
-    LaunchedEffect(pagerState.currentPage) {
-        currentDestination = pagerDestinations[pagerState.currentPage]
-    }
+    val currentDestination = pagerDestinations[pagerState.currentPage]
 
     // Handle "Navigate To" requests from within screens (e.g. "See all -> transactions")
     val navigateToDestination = { routeName: String ->
@@ -255,6 +250,17 @@ fun AppShell(
     )
     val authSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val isDrawerOpen = drawerState.isOpen || drawerState.targetValue == DrawerValue.Open
+    val hasShellOverlay = isDrawerOpen || viewingTransaction != null
+
+    // Register before the pager so a screen can handle Back within its own content first.
+    BackHandler(enabled = hasShellOverlay || currentDestination != AppDestination.HOME) {
+        when {
+            isDrawerOpen -> scope.launch { drawerState.close() }
+            viewingTransaction != null -> viewingTransaction = null
+            else -> navigateToDestination(AppDestination.HOME.route)
+        }
+    }
 
     val openDrawerOnSwipeRight = remember(pagerState, drawerState, scope) {
         object : NestedScrollConnection {
@@ -444,6 +450,7 @@ fun AppShell(
                                         onRemoveAccount = removeAccount,
                                         onUpdateProfile = updateProfile,
                                         onClearData = clearData,
+                                        pageBackEnabled = !hasShellOverlay,
                                         onOpenDrawer = { scope.launch { drawerState.open() } }
                                     )
                                 }
@@ -533,6 +540,7 @@ fun AppShell(
                             onRemoveAccount = removeAccount,
                             onUpdateProfile = updateProfile,
                             onClearData = clearData,
+                            pageBackEnabled = !hasShellOverlay,
                             onOpenDrawer = { scope.launch { drawerState.open() } },
                             dockAddRequest = dockAddRequest,
                             onDockAddRequestHandled = { dockAddRequest = null },
@@ -696,28 +704,6 @@ fun AppShell(
         )
     }
 
-    // The former "App Hub & Controls" bottom sheet now lives in the navigation drawer
-    // (AppHubDrawerContent), opened from the dock's profile avatar or an edge swipe.
-
-    BackHandler(enabled = drawerState.isOpen) {
-        scope.launch { drawerState.close() }
-    }
-
-    BackHandler(enabled = viewingTransaction != null && !drawerState.isOpen) {
-        viewingTransaction = null
-    }
-
-    BackHandler(
-        enabled = (currentDestination == AppDestination.SETTINGS ||
-                currentDestination == AppDestination.PROFILE ||
-                currentDestination == AppDestination.NOTIFICATIONS ||
-                currentDestination == AppDestination.EXPORT) &&
-                viewingTransaction == null &&
-                !drawerState.isOpen
-    ) {
-        navigateToDestination(AppDestination.HOME.route)
-    }
-
     // Transaction Detail View (GPU accelerated parallax slide animation matching Instagram/iOS push physics)
     if (detailSlideProgress > 0f || viewingTransaction != null) {
         activeDetailTransaction?.let { snapshot ->
@@ -835,6 +821,7 @@ private fun ScreenRouter(
     onRemoveAccount: () -> Unit,
     onUpdateProfile: (String, String, String?, (String?) -> Unit) -> Unit,
     onClearData: () -> Unit,
+    pageBackEnabled: Boolean,
     onOpenDrawer: () -> Unit = {},
     dockAddRequest: AppDestination? = null,
     onDockAddRequestHandled: () -> Unit = {},
@@ -894,7 +881,8 @@ private fun ScreenRouter(
                 onTogglePurchased = onToggleWishlist,
                 addRequested = dockAddRequest == AppDestination.WISHLIST,
                 onAddRequestHandled = onDockAddRequestHandled,
-                onDetailViewToggle = onWishlistDetailToggle
+                onDetailViewToggle = onWishlistDetailToggle,
+                backEnabled = pageBackEnabled && pageIndex == pagerState.currentPage
             )
             AppDestination.SAVINGS -> SavingsScreen(
                 currentUser = currentUser,

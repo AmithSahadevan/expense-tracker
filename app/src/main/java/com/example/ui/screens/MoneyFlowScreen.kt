@@ -150,7 +150,7 @@ fun MoneyFlowScreen(
                             ChoicePill(
                                 label = option.label,
                                 selected = filter == option,
-                                accent = MaterialTheme.colorScheme.primary,
+                                accent = Color.White,
                                 onClick = { filter = option },
                                 modifier = Modifier.testTag("money_flow_filter_${option.name.lowercase()}")
                             )
@@ -428,6 +428,9 @@ private fun MoneyFlowCard(
             ) {
                 TextButton(
                     onClick = onToggleSettled,
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
                     modifier = Modifier.testTag("money_flow_settle_${item.id}")
                 ) {
                     Icon(
@@ -447,7 +450,7 @@ private fun MoneyFlowCard(
                         Icon(
                             imageVector = PhosphorIcons.Bold.PencilSimple,
                             contentDescription = "Edit record",
-                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
                     }

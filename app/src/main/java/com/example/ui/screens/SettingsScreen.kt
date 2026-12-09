@@ -68,7 +68,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -87,6 +86,7 @@ import com.example.data.model.CurrencyInfo
 import com.example.ui.theme.MintGreen
 import com.example.ui.theme.PunchyCoral
 import com.example.ui.theme.SunnyYellow
+import com.example.ui.theme.settingsSwitchColors
 import com.example.data.local.entities.UserEntity
 import java.util.Locale
 
@@ -318,12 +318,7 @@ fun SettingsScreen(
                             }
                         }
                     },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                        uncheckedThumbColor = Color.Gray,
-                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant
-                    )
+                    colors = settingsSwitchColors()
                 )
             }
 

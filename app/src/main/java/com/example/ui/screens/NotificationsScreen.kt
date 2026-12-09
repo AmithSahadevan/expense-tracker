@@ -38,7 +38,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -80,6 +79,7 @@ import com.example.ui.theme.MintGreen
 import com.example.ui.theme.PunchyCoral
 import com.example.ui.theme.SkyAzure
 import com.example.ui.theme.SunnyYellow
+import com.example.ui.theme.settingsSwitchColors
 import kotlinx.coroutines.launch
 
 /** Everything the page can do to notifications, handed over as one object instead of a lambda apiece. */
@@ -640,12 +640,7 @@ private fun NotificationSettingsSheet(
                     Switch(
                         checked = enabled,
                         onCheckedChange = { onSetCategoryEnabled(category, it) },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = accent,
-                            uncheckedThumbColor = Color.Gray,
-                            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant
-                        ),
+                        colors = settingsSwitchColors(),
                         modifier = Modifier.testTag("notification_toggle_${category.name.lowercase()}")
                     )
                 }

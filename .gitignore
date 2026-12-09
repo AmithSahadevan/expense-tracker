@@ -1,5 +1,8 @@
 *.iml
 .gradle
+/gradlew
+/gradlew.bat
+/gradle/wrapper/gradle-wrapper.jar
 .kotlin
 /local.properties
 /.idea/caches

@@ -4,6 +4,8 @@ import android.os.Build
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.SwitchColors
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -58,6 +60,18 @@ private val LightColorScheme = lightColorScheme(
     onSurfaceVariant = MutedText,
     outline = BorderGrey
 )
+
+@Composable
+internal fun settingsSwitchColors(): SwitchColors {
+    val colors = MaterialTheme.colorScheme
+    return SwitchDefaults.colors(
+        checkedThumbColor = colors.onPrimaryContainer,
+        checkedTrackColor = colors.primaryContainer,
+        uncheckedThumbColor = colors.onSurfaceVariant,
+        uncheckedTrackColor = colors.surfaceVariant,
+        uncheckedBorderColor = Color(0xFF697688)
+    )
+}
 
 @Composable
 fun MyApplicationTheme(

@@ -134,7 +134,8 @@ fun WishlistScreen(
     // Set by the dock's add button; the screen opens its add form and reports back.
     addRequested: Boolean = false,
     onAddRequestHandled: () -> Unit = {},
-    onDetailViewToggle: (Boolean) -> Unit = {}
+    onDetailViewToggle: (Boolean) -> Unit = {},
+    backEnabled: Boolean = true
 ) {
     val currency = currentUser?.currencySymbol ?: "₹"
     var filter by rememberSaveable { mutableStateOf(WishlistFilter.ALL) }
@@ -173,9 +174,13 @@ fun WishlistScreen(
     val gridState = rememberLazyStaggeredGridState()
 
     val selectedItem = wishlistItems.find { it.id == selectedItemId }
-    BackHandler(enabled = selectedItem != null) { selectedItemId = null }
-    BackHandler(enabled = selectedItem == null && viewMode == WishlistViewMode.GRID && affordableItems.size >= 2) {
-        viewModeOverride = WishlistViewMode.CAROUSEL
+    val canReturnToCarousel = viewMode == WishlistViewMode.GRID && affordableItems.size >= 2
+    BackHandler(enabled = backEnabled && (selectedItem != null || canReturnToCarousel)) {
+        if (selectedItem != null) {
+            selectedItemId = null
+        } else {
+            viewModeOverride = WishlistViewMode.CAROUSEL
+        }
     }
 
     AnimatedContent(

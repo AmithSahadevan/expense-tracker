@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,7 +32,15 @@ fun TransactionRowItem(
     onEdit: () -> Unit
 ) {
     val catInfo = CategoryRegistry.getCategoryInfo(item.category, item.type)
-    
+    val categoryColor = catInfo.colorHex.toColor()
+    val darkIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+    val backgroundLuminance = categoryColor.luminance() + 0.05f
+    val darkIconLuminance = darkIconColor.luminance() + 0.05f
+    val darkContrast = maxOf(backgroundLuminance, darkIconLuminance) /
+        minOf(backgroundLuminance, darkIconLuminance)
+    val whiteContrast = 1.05f / backgroundLuminance
+    val iconTint = if (darkContrast > whiteContrast) darkIconColor else Color.White
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -45,13 +54,13 @@ fun TransactionRowItem(
             modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(catInfo.colorHex.toColor()),
+                .background(categoryColor),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = catInfo.icon,
                 contentDescription = null,
-                tint = Color.White,
+                tint = iconTint,
                 modifier = Modifier.size(18.dp)
             )
         }
